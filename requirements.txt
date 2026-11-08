@@ -1,0 +1,4 @@
+pywebview>=6
+# Kun til at bygge exe-filen og lave ikonet:
+pyinstaller
+pillow

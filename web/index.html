@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARAM Mastery</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.png">
+</head>
+<body>
+  <!-- Baggrund: din mest spillede champion, sløret og langsomt drivende -->
+  <div id="ambient"><div class="ambient-img"></div></div>
+  <!-- Bølgen: splash der skyller ud fra den champion musen hviler på -->
+  <div id="wave"></div>
+
+  <div id="app">
+    <header id="top">
+      <div class="brand-wrap">
+        <img class="logo" src="logo.png" alt="">
+        <div class="brand">
+          <h1 class="title">ARAM Mastery</h1>
+          <div class="status"><span class="dot"></span><span id="status">Starter...</span></div>
+        </div>
+      </div>
+      <div class="top-controls">
+        <div class="target" title="Hvilket mastery-level tæller som klaret">
+          <span class="muted">Mål: level</span>
+          <div class="stepper">
+            <button id="target-down" aria-label="Lavere mål">−</button>
+            <b id="target">10</b>
+            <button id="target-up" aria-label="Højere mål">+</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="ontop"><span></span>Altid øverst</label>
+      </div>
+    </header>
+
+    <main id="view"></main>
+  </div>
+
+  <div id="tooltip"></div>
+  <script src="app.js"></script>
+</body>
+</html>

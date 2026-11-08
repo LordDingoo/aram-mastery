@@ -1,0 +1,858 @@
+"""ARAM Mastery - backend.
+
+Læser fra League-klientens lokale API (LCU): mastery, champ select, match history,
+skins og random builds. Brugerfladen ligger i aram_mastery.py + web/.
+"""
+
+import base64
+import json
+import os
+import queue
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+import io
+
+VERSION = "1.4.4"
+TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
+MIN_TARGET, MAX_TARGET = 1, 100
+POLL_SECONDS = 1.5
+MASTERY_REFRESH_SECONDS = 5   # lokalt kald til klienten, så det koster næsten intet
+COLUMNS = 5  # bænken har max 10 champs = 2 rækker
+
+ICON_CACHE = os.path.join(os.environ.get("LOCALAPPDATA", "."), "ARAM Mastery", "icons")
+ICON_WORKERS = 8
+SETTINGS_FILE = os.path.join(os.environ.get("LOCALAPPDATA", "."), "ARAM Mastery", "settings.json")
+
+
+DATA_DIR = os.path.dirname(SETTINGS_FILE)
+FIXES_FILE = os.path.join(DATA_DIR, "mastery_fixes.json")
+DEBUG_FILE = os.path.join(os.path.dirname(SETTINGS_FILE), "last_mastery_update.json")
+
+
+def load_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_json(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except OSError:
+        pass
+
+
+def load_settings():
+    return load_json(SETTINGS_FILE)
+
+
+def save_settings(settings):
+    save_json(SETTINGS_FILE, settings)
+
+LOCKFILE_PATHS = [
+    r"C:\Riot Games\League of Legends\lockfile",
+    r"D:\Riot Games\League of Legends\lockfile",
+]
+
+PHASES = {
+    "None": "I klienten - venter på champ select",
+    "Lobby": "I lobby - venter på champ select",
+    "Matchmaking": "Søger efter kamp...",
+    "ReadyCheck": "Kamp fundet!",
+    "InProgress": "I kamp",
+    "WaitingForStats": "Kampen er slut",
+    "EndOfGame": "Kampen er slut",
+}
+
+BG = "#0b0f17"
+PANEL = "#111824"
+CARD = "#151d2b"
+CARD_HOVER = "#1d2739"
+LINE = "#243044"
+TEXT = "#ece7db"
+MUTED = "#7d8799"
+DONE = "#46c97b"
+TODO = "#e8a33d"
+GOLD = "#c8aa6e"
+GOLD_DIM = "#5b4a2a"
+FONT = "Segoe UI"
+
+
+# ---------------------------------------------------------------- LCU-adgang
+
+def find_credentials():
+    """Giver mulige (port, password) for klienten - hurtigste kilde først."""
+    # 1) Lockfile (name:pid:port:password:protocol). Hurtig, men kan være forældet.
+    for path in LOCKFILE_PATHS:
+        try:
+            with open(path, encoding="utf-8") as f:
+                parts = f.read().strip().split(":")
+            yield parts[2], parts[3]
+        except Exception:
+            continue
+    # 2) Læs port/token direkte fra LeagueClientUx-processen (langsommere, men altid frisk).
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-CimInstance Win32_Process -Filter \"name='LeagueClientUx.exe'\").CommandLine"],
+            capture_output=True, text=True, timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+        port = token = None
+        for part in out.replace('"', " ").split():
+            if part.startswith("--app-port="):
+                port = part.split("=", 1)[1]
+            elif part.startswith("--remoting-auth-token="):
+                token = part.split("=", 1)[1]
+        if port and token:
+            yield port, token
+    except Exception:
+        pass
+
+
+class LCU:
+    def __init__(self, port, password):
+        self.base = f"https://127.0.0.1:{port}"
+        auth = base64.b64encode(f"riot:{password}".encode()).decode()
+        self.headers = {"Authorization": f"Basic {auth}", "Accept": "application/json"}
+        # Klienten bruger et selvsigneret certifikat på localhost.
+        self.ctx = ssl.create_default_context()
+        self.ctx.check_hostname = False
+        self.ctx.verify_mode = ssl.CERT_NONE
+
+    def raw(self, path):
+        req = urllib.request.Request(self.base + path, headers=self.headers)
+        with urllib.request.urlopen(req, context=self.ctx, timeout=5) as r:
+            return r.read()
+
+    def get(self, path):
+        return json.loads(self.raw(path))
+
+    def put(self, path, body):
+        headers = dict(self.headers, **{"Content-Type": "application/json"})
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(),
+                                     headers=headers, method="PUT")
+        with urllib.request.urlopen(req, context=self.ctx, timeout=5) as r:
+            return r.read()
+
+
+# ---------------------------------------------------------------- Random build
+
+DDRAGON = "https://ddragon.leagueoflegends.com"
+ARAM_MAP = "12"
+BUILD_SIZE = 6
+BOOTS_CHANCE = 0.5
+ITEM_SET_UID = "aram-mastery-random-build"
+ITEM_SET_TITLE = "ARAM Random Build"
+IN_GAME = ("GameStart", "InProgress", "Reconnect")
+
+# Items man ikke kan (eller ikke giver mening at) have flere af på én gang.
+UNIQUE_GROUPS = [
+    {"3074", "3748", "6698", "6631"},           # Hydra
+    {"3036", "3033", "6694"},                   # Last Whisper
+    {"3156", "3053", "6673"},                   # Lifeline
+    {"3078", "3100", "6662", "3508", "2510"},   # Spellblade
+    {"3004", "3003", "3119"},                   # Manaflow
+    {"3135", "3137"},                           # Blight
+]
+
+AD_TAGS = {"Damage", "CriticalStrike", "AttackSpeed", "ArmorPenetration", "LifeSteal"}
+AP_TAGS = {"SpellDamage", "MagicPenetration"}
+DEF_TAGS = {"Health", "Armor", "SpellBlock"}
+
+# Hvilke boots der passer til hvilken slags champion (bruges kun i "passer til champion").
+BOOTS_FOR = {"marksman": {"3006"}, "magic": {"3020"}, "tank": {"3047", "3111"},
+             "fighter": {"3047", "3111"}, "any": {"3158", "3009"}}
+
+
+class BuildMaker:
+    """Laver tilfældige builds ud fra Data Dragons item-liste (kun færdige ARAM-items)."""
+
+    def __init__(self):
+        self.items = {}   # id -> {"name", "gold", "tags"}
+        self.boots = []
+        self.version = None
+
+    def load(self):
+        if self.items:
+            return
+        self.version = json.loads(http_get(f"{DDRAGON}/api/versions.json"))[0]
+        data = json.loads(http_get(f"{DDRAGON}/cdn/{self.version}/data/en_US/item.json"))["data"]
+        on_aram = lambda i: data.get(i, {}).get("maps", {}).get(ARAM_MAP)
+        for iid, it in data.items():
+            # Kun normale items (id'er over 10000 er varianter fra andre spiltilstande).
+            if not (iid.isdigit() and int(iid) < 10000 and on_aram(iid)):
+                continue
+            if not (it["gold"].get("purchasable") and it.get("inStore", True) and it.get("from")):
+                continue
+            if it.get("requiredChampion") or it.get("requiredAlly"):
+                continue
+            # Færdigt = kan ikke bygges videre til noget der findes i ARAM.
+            if any(on_aram(x) for x in it.get("into", [])) and "Boots" not in it["tags"]:
+                continue
+            tags = set(it.get("tags", []))
+            if "Boots" in tags:
+                if it.get("depth") != 2:   # tier 2 boots, ikke basis-boots
+                    continue
+                self.boots.append(iid)
+            elif "Consumable" in tags or "Trinket" in tags:
+                continue
+            self.items[iid] = {"name": it["name"], "gold": it["gold"]["total"], "tags": tags}
+
+    def icon_url(self, iid):
+        return f"{DDRAGON}/cdn/{self.version}/img/item/{iid}.png"
+
+    @staticmethod
+    def suits(tags, profile):
+        roles, dmg = profile
+        physical, magic = dmg in ("kPhysical", "kMixed"), dmg in ("kMagic", "kMixed")
+        if physical and tags & AD_TAGS:
+            if "marksman" in roles and not tags & {"CriticalStrike", "AttackSpeed",
+                                                   "LifeSteal", "ArmorPenetration"}:
+                return False
+            return True
+        if magic and tags & AP_TAGS:
+            # Rene AP-champs skal ikke have AD-items der bare også har lidt AP (fx Terminus).
+            return physical or not tags & {"CriticalStrike", "ArmorPenetration"}
+        if roles & {"tank", "fighter"} and tags & DEF_TAGS and not tags & (AD_TAGS | AP_TAGS):
+            return True
+        # Enchanter-items (mana regen). Aura-items til tanks er dækket ovenfor.
+        if "support" in roles and "ManaRegen" in tags and not (tags & AD_TAGS and not physical):
+            return True
+        return False
+
+    def suitable_boots(self, profile):
+        roles, dmg = profile
+        keys = set(roles) | {"any"} | ({"magic"} if dmg in ("kMagic", "kMixed") else set())
+        wanted = set().union(*(BOOTS_FOR.get(k, set()) for k in keys))
+        return [b for b in self.boots if b in wanted] or self.boots
+
+    def make(self, profile=None):
+        """profile = (roles, damageType) for at passe til championen, None = total tilfældigt."""
+        import random
+        self.load()
+        everything = [i for i in self.items if i not in self.boots]
+        pool = everything
+        boots = self.boots
+        if profile:
+            pool = [i for i in pool if self.suits(self.items[i]["tags"], profile)] or pool
+            boots = self.suitable_boots(profile)
+        build = [random.choice(boots)] if boots and random.random() < BOOTS_CHANCE else []
+        random.shuffle(pool)
+        backup = [i for i in everything if i not in pool]
+        random.shuffle(backup)
+        for iid in pool + backup:   # hvis puljen er for lille, fyldes op med andre items
+            if len(build) >= BUILD_SIZE:
+                break
+            if any(iid in g and g & set(build) for g in UNIQUE_GROUPS):
+                continue
+            build.append(iid)
+        return build
+
+    def describe(self, build):
+        return [(iid, self.items[iid]["name"], self.items[iid]["gold"],
+                 "Boots" in self.items[iid]["tags"]) for iid in build]
+
+
+MATCH_SYNC_SECONDS = 60
+ARAM_MODES = {"ARAM", "KIWI"}   # KIWI = ARAM: Mayhem
+MODE_NAMES = {"ARAM": "ARAM", "KIWI": "ARAM: Mayhem"}
+
+
+def trim_match(g):
+    """Kun det appen bruger fra en kamp (~300 bytes i stedet for ~4 KB)."""
+    p = g["participants"][0]   # endpointet giver kun ens egen spiller
+    s = p["stats"]
+    return {
+        "id": g["gameId"], "champ": p["championId"], "time": g["gameCreation"],
+        "dur": g.get("gameDuration", 0), "mode": g.get("gameMode", ""), "map": g.get("mapId"),
+        "win": bool(s.get("win")), "k": s.get("kills", 0), "d": s.get("deaths", 0),
+        "a": s.get("assists", 0), "dmg": s.get("totalDamageDealtToChampions", 0),
+        "taken": s.get("totalDamageTaken", 0), "heal": s.get("totalHeal", 0),
+        "gold": s.get("goldEarned", 0), "lvl": s.get("champLevel", 0),
+        "items": [s.get(f"item{i}", 0) for i in range(7)],
+        "double": s.get("doubleKills", 0), "triple": s.get("tripleKills", 0),
+        "quadra": s.get("quadraKills", 0), "penta": s.get("pentaKills", 0),
+    }
+
+
+def http_get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "aram-mastery"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return r.read()
+
+
+# ---------------------------------------------------------------- Datakilder
+
+class LiveSource:
+    """Henter data fra den rigtige klient."""
+
+    def __init__(self):
+        self.lcu = None
+        self.champs = {}       # id -> navn
+        self.mastery = {}      # id -> dict
+        self.owned = set()     # id'er man ejer
+        self.mastery_time = 0
+        # Random build - build_enabled/build_mode sættes fra UI'et.
+        self.build_enabled = False
+        self.build_mode = "champ"    # "champ" = passer til champion, "random" = total tilfældigt
+        self.builder = BuildMaker()
+        self.build = None            # {"champ", "key", "items", "sent"}
+        self.profiles = {}           # champ id -> (roles, damageType)
+
+    def connect(self):
+        for creds in find_credentials():
+            lcu = LCU(*creds)
+            try:
+                summary = lcu.get("/lol-game-data/assets/v1/champion-summary.json")
+                break
+            except Exception:
+                continue
+        else:
+            return False
+        self.lcu = lcu
+        # id'er fra 10000+ er specialtilstands-varianter (fx 60001 = Annie igen).
+        self.champs = {c["id"]: c["name"] for c in summary if 0 < c["id"] < 10000}
+        self.mastery_time = 0
+        self.puuid = None   # hentes igen - man kan have skiftet konto
+        return True
+
+    def refresh_mastery(self, force=False):
+        if force or time.time() - self.mastery_time > MASTERY_REFRESH_SECONDS:
+            data = self.lcu.get("/lol-champion-mastery/v1/local-player/champion-mastery")
+            self.mastery = {m["championId"]: m for m in data}
+            owned = self.lcu.get("/lol-champions/v1/owned-champions-minimal")
+            self.owned = {c["id"] for c in owned if c.get("ownership", {}).get("owned")}
+            self.read_game_updates()
+            self.apply_fixes()
+            self.mastery_time = time.time()
+
+    # ---- rettelser efter kamp
+    #
+    # Klienten henter kun mastery fra serveren når den starter, så listen ovenfor er
+    # forældet efter hver kamp. Efter en kamp får klienten dog en mastery-opdatering
+    # (den der vises på end-of-game-skærmen). Den gemmes som en rettelse oven på de
+    # gamle tal, indtil klienten selv har de nye tal (efter en genstart).
+
+    def read_game_updates(self):
+        if not hasattr(self, "fixes"):
+            self.fixes = load_json(FIXES_FILE)
+        if not getattr(self, "puuid", None):
+            self.puuid = self.lcu.get("/lol-summoner/v1/current-summoner")["puuid"]
+        updates = []
+        try:
+            n = self.lcu.get("/lol-champion-mastery/v1/notifications")
+            updates.append((n, n.get("championLevel"), n.get("championPointsBeforeGame"),
+                            n.get("championPointsGained"), n.get("championLevelUp"),
+                            n.get("championPointsUntilNextLevelAfterGame")))
+        except Exception:
+            pass
+        try:   # findes kun mens end-of-game-skærmen er der
+            u = self.lcu.get("/lol-end-of-game/v1/champion-mastery-updates")
+            updates.append((u, u.get("level"), u.get("pointsBeforeGame"), u.get("pointsGained"),
+                            u.get("hasLeveledUp"), u.get("pointsUntilNextLevelAfterGame")))
+        except Exception:
+            pass
+        changed = False
+        for raw, level, before, gained, level_up, until in updates:
+            cid, game = raw.get("championId") or 0, raw.get("gameId") or 0
+            if not (cid and game) or raw.get("puuid") not in ("", None, self.puuid):
+                continue
+            key = f"{self.puuid}:{cid}"
+            if self.fixes.get(key, {}).get("gameId") == game:
+                continue
+            client_level = self.mastery.get(cid, {}).get("championLevel", 0)
+            level = level or client_level
+            if level_up and level <= client_level:
+                level = client_level + 1
+            self.fixes[key] = {"gameId": game, "level": level,
+                               "points": (before or 0) + (gained or 0), "until": until or 0}
+            changed = True
+            save_json(DEBUG_FILE, raw)   # til fejlfinding: den sidste rå opdatering
+        if changed:
+            save_json(FIXES_FILE, self.fixes)
+
+    def apply_fixes(self):
+        prefix = f"{self.puuid}:"
+        for key, fix in list(self.fixes.items()):
+            if not key.startswith(prefix):
+                continue
+            cid = int(key[len(prefix):])
+            m = dict(self.mastery.get(cid, {"championId": cid}))
+            if m.get("championPoints", 0) >= fix["points"]:
+                del self.fixes[key]          # klienten har selv de nye tal nu
+                save_json(FIXES_FILE, self.fixes)
+                continue
+            m["championLevel"] = max(m.get("championLevel", 0), fix["level"])
+            m["championPoints"] = fix["points"]
+            m["championPointsUntilNextLevel"] = fix["until"]
+            self.mastery[cid] = m
+
+    def icon(self, champ_id):
+        """PNG-bytes for et champion-ikon. Gemmes på disken, så de kun hentes én gang."""
+        path = os.path.join(ICON_CACHE, f"{champ_id}.png")
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            pass
+        data = self.fetch_icon(champ_id)
+        try:
+            os.makedirs(ICON_CACHE, exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError:
+            pass
+        return data
+
+    def fetch_icon(self, champ_id):
+        return self.lcu.raw(f"/lol-game-data/assets/v1/champion-icons/{champ_id}.png")
+
+    def poll(self):
+        """Returnerer et state-dict til UI'et."""
+        if self.lcu is None and not self.connect():
+            return {"status": "Venter på League-klienten..."}
+        try:
+            phase = self.lcu.get("/lol-gameflow/v1/gameflow-phase")
+        except Exception:
+            self.lcu = None
+            return {"status": "Mistede forbindelsen til klienten - prøver igen..."}
+
+        # Hent mastery med det samme når fasen skifter (fx når kampen slutter), i stedet
+        # for at vente på næste faste opdatering.
+        if phase != getattr(self, "last_phase", None):
+            self.last_phase = phase
+            self.mastery_time = 0
+            self.match_time = 0
+
+        if phase != "ChampSelect":
+            self.refresh_mastery()
+            if phase not in IN_GAME:
+                self.sync_matches()
+            text = PHASES.get(phase, f"Ikke i champ select ({phase})")
+            state = {"status": text, "summary": self.summary(), "overview": list(self.champs)}
+            if phase in IN_GAME:
+                self.capture_game_skin()
+                build = self.game_build()
+                if build:
+                    state["build"] = build
+            elif self.build:
+                self.clear_build()
+            return state
+
+        self.refresh_mastery()
+        session = self.lcu.get("/lol-champ-select/v1/session")
+        me_cell = session.get("localPlayerCellId")
+        mine, team = [], []
+        for p in session.get("myTeam", []):
+            cid = p.get("championId") or 0
+            if cid <= 0:
+                continue
+            (mine if p.get("cellId") == me_cell else team).append(cid)
+            if p.get("cellId") == me_cell and p.get("selectedSkinId"):
+                self.current_skin = p["selectedSkinId"]
+                if session.get("gameId"):
+                    self.remember_skin(session["gameId"], p["selectedSkinId"])
+        bench = [b["championId"] for b in session.get("benchChampions", [])]
+        if not bench:
+            bench = session.get("benchChampionIds", [])  # ældre klientversioner
+        status = "Champ select"
+        if self.build_enabled and mine:
+            status += self.prepare_build(mine[0])
+        # ARAM: Mayhem m.fl.: man får 2-3 champions at vælge imellem. De vises først.
+        # "Din champion" vises kun ved siden af, hvis den ikke er en af valgmulighederne
+        # (fx efter et bytte), så den samme champ ikke står to gange.
+        options = self.subset_options(session)
+        sections = [("Vælg mellem", options)] if options else []
+        sections += [("Din champion", [c for c in mine if c not in options]),
+                     ("Bænken", bench), ("Holdkammerater (kan byttes)", team)]
+        return {
+            "status": status,
+            "sections": sections,
+            "summary": self.summary(),
+            "overview": list(self.champs),
+        }
+
+    # ---- match history
+    #
+    # Klienten giver kun de seneste ~20 kampe, så appen gemmer selv hver kamp (beskåret
+    # til ~300 bytes) i en fil pr. konto. Så vokser historikken, hver gang appen åbnes.
+
+    def sync_matches(self, force=False):
+        if not force and time.time() - getattr(self, "match_time", 0) < MATCH_SYNC_SECONDS:
+            return
+        self.match_time = time.time()
+        if not getattr(self, "puuid", None):
+            return
+        path = os.path.join(DATA_DIR, f"matches_{self.puuid}.json")
+        if getattr(self, "matches_path", None) != path:   # første gang / anden konto
+            self.matches_path = path
+            self.matches = load_json(path)
+            self.matches_rev = getattr(self, "matches_rev", 0) + 1
+        try:
+            data = self.lcu.get("/lol-match-history/v1/products/lol/current-summoner/"
+                                "matches?begIndex=0&endIndex=20")
+            games = data["games"]["games"]
+        except Exception:
+            return
+        new = {}
+        for g in games:
+            gid = str(g.get("gameId"))
+            if gid in self.matches or g.get("gameMode") not in ARAM_MODES:
+                continue
+            try:
+                new[gid] = trim_match(g)
+            except (KeyError, IndexError, TypeError):
+                continue
+        if new:
+            # Ny dict i stedet for at ændre den gamle: UI-tråden læser den samtidig.
+            self.matches = dict(self.matches, **new)
+            self.matches_rev += 1
+            save_json(path, self.matches)
+
+    def champ_matches(self, champ_id):
+        """Gemte kampe med championen, nyeste først. "skin" er det skin man spillede med,
+        hvis appen nåede at se det (ellers None = standard-skin)."""
+        skins = self.load_skins()
+        games = [dict(m, skin=skins.get(str(m["id"]))) for m in
+                 getattr(self, "matches", {}).values() if m["champ"] == champ_id]
+        return sorted(games, key=lambda m: -m["time"])
+
+    # ---- skins og splash-billeder
+    #
+    # Match history siger ikke hvilket skin man brugte, så appen noterer det selv i
+    # champ select (selectedSkinId) og i kampen (selectedSkinIndex) - pr. gameId.
+
+    def load_skins(self):
+        path = os.path.join(DATA_DIR, f"skins_{getattr(self, 'puuid', None)}.json")
+        if getattr(self, "skins_path", None) != path:
+            self.skins_path = path
+            self.skins = load_json(path)
+        return self.skins
+
+    def remember_skin(self, game_id, skin_id):
+        if not getattr(self, "puuid", None):
+            return
+        skins = self.load_skins()
+        if skins.get(str(game_id)) != skin_id:
+            self.skins = dict(skins, **{str(game_id): skin_id})
+            save_json(self.skins_path, self.skins)
+
+    def capture_game_skin(self):
+        try:
+            game = self.lcu.get("/lol-gameflow/v1/session").get("gameData", {})
+        except Exception:
+            return
+        for p in game.get("playerChampionSelections", []):
+            if p.get("puuid") == getattr(self, "puuid", None) and game.get("gameId"):
+                skin = p["championId"] * 1000 + (p.get("selectedSkinIndex") or 0)
+                self.remember_skin(game["gameId"], skin)
+                self.current_skin = skin
+
+    def champ_data(self, champ_id):
+        cache = self.__dict__.setdefault("champ_cache", {})
+        if champ_id not in cache:
+            cache[champ_id] = self.asset_lcu().get(
+                f"/lol-game-data/assets/v1/champions/{champ_id}.json")
+        return cache[champ_id]
+
+    def asset_lcu(self):
+        return self.lcu
+
+    def skin_info(self, champ_id, skin_id):
+        """(skin-id, navn, splash-sti) - chromas peger på deres eget skins splash."""
+        skins = self.champ_data(champ_id).get("skins", [])
+        for sk in skins:
+            if sk["id"] == skin_id or any(ch.get("id") == skin_id for ch in sk.get("chromas", [])):
+                return sk["id"], sk["name"], sk.get("splashPath")
+        base = skins[0] if skins else {"id": champ_id * 1000, "name": "", "splashPath": None}
+        return base["id"], base["name"], base.get("splashPath")
+
+    def splash(self, champ_id, skin_id=None):
+        """JPG-bytes for et skins splash-billede. Gemmes på disken efter første hentning."""
+        sid, _, splash_path = self.skin_info(champ_id, skin_id or champ_id * 1000)
+        path = os.path.join(ICON_CACHE, "splash", f"{sid}.jpg")
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            pass
+        data = self.asset_lcu().raw(splash_path)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError:
+            pass
+        return data
+
+    def owned_skins(self):
+        """{champion: dit nyeste ejede skin} - bruges når appen ikke har set dit skin endnu.
+        Hentes højst hvert 10. minut."""
+        cache = getattr(self, "owned_skin_cache", None)
+        if cache and time.time() - cache[0] < 600:
+            return cache[1]
+        best = {}
+        try:
+            sid = self.lcu.get("/lol-summoner/v1/current-summoner")["summonerId"]
+            for sk in self.lcu.get(f"/lol-champions/v1/inventories/{sid}/skins-minimal"):
+                if sk.get("isBase") or sk.get("disabled") or not sk.get("ownership", {}).get("owned"):
+                    continue
+                cid = sk["championId"]
+                best[cid] = max(best.get(cid, 0), sk["id"])   # højest id = nyeste skin
+        except Exception:
+            return cache[1] if cache else {}
+        self.owned_skin_cache = (time.time(), best)
+        return best
+
+    def display_skin(self, champ_id):
+        """(skin, lært): mest brugte skin hvis appen kender det, ellers dit nyeste ejede."""
+        fav = self.favorite_skin(champ_id)
+        if fav:
+            return fav, True
+        return self.owned_skins().get(champ_id), False
+
+    def favorite_skin(self, champ_id):
+        """Det skin man har brugt mest (blandt kampe hvor appen så det)."""
+        counts = {}
+        for m in self.champ_matches(champ_id):
+            if m["skin"]:
+                counts[m["skin"]] = counts.get(m["skin"], 0) + 1
+        return max(counts, key=counts.get) if counts else None
+
+    def subset_options(self, session):
+        """De champions man kan vælge imellem (tom liste i tilstande uden det)."""
+        if not session.get("allowSubsetChampionPicks"):
+            return []
+        try:
+            ids = self.lcu.get("/lol-lobby-team-builder/champ-select/v1/subset-champion-list")
+            return [c for c in ids if c > 0]
+        except Exception:
+            return []
+
+    # ---- random build
+
+    def profile(self, champ_id):
+        """(primær rolle, skadetype) fra klienten, fx ({"marksman"}, "kPhysical").
+        Kun den første rolle bruges - ellers får fx Ashe (marksman, support) support-items."""
+        if champ_id not in self.profiles:
+            data = self.lcu.get(f"/lol-game-data/assets/v1/champions/{champ_id}.json")
+            self.profiles[champ_id] = (set(data.get("roles", [])[:1]),
+                                       data.get("tacticalInfo", {}).get("damageType", "kMixed"))
+        return self.profiles[champ_id]
+
+    def prepare_build(self, champ_id):
+        """Laver et build til champen (kun når champ eller tilstand skifter) og sender det
+        til shoppen. Returnerer en tekst til statuslinjen."""
+        key = (champ_id, self.build_mode)
+        if not self.build or self.build["key"] != key:
+            try:
+                profile = self.profile(champ_id) if self.build_mode == "champ" else None
+                items = self.builder.make(profile)
+            except Exception:
+                return "  ·  kunne ikke hente items til random build"
+            self.build = {"champ": champ_id, "key": key, "items": items, "sent": False}
+            try:
+                self.push_item_set(champ_id, items)
+                self.build["sent"] = True
+            except Exception:
+                pass
+        if self.build["sent"]:
+            return "  ·  random build sendt til shoppen"
+        return "  ·  random build klar (kunne ikke sendes til shoppen)"
+
+    def game_build(self):
+        """Buildet der vises i loading screen / i spillet."""
+        if not self.build_enabled:
+            return None
+        if not self.build:
+            # Appen er startet midt i et spil: find championen og lav et build nu.
+            try:
+                champ_id = self.current_game_champ()
+                profile = self.profile(champ_id) if champ_id and self.build_mode == "champ" else None
+                items = self.builder.make(profile)
+            except Exception:
+                return None
+            self.build = {"champ": champ_id, "key": None, "items": items, "sent": False}
+        b = self.build
+        name = self.champs.get(b["champ"], "") if b["champ"] else ""
+        return {"champ": name, "champ_id": b["champ"], "sent": b["sent"],
+                "skin": getattr(self, "current_skin", None),
+                "mode": self.build_mode if b["key"] is None else b["key"][1],
+                "items": self.builder.describe(b["items"])}
+
+    def current_game_champ(self):
+        me = self.lcu.get("/lol-summoner/v1/current-summoner")
+        game = self.lcu.get("/lol-gameflow/v1/session").get("gameData", {})
+        for team in ("teamOne", "teamTwo"):
+            for p in game.get(team, []):
+                if p.get("puuid") == me.get("puuid") and p.get("championId"):
+                    return p["championId"]
+        return None
+
+    def item_sets_path(self):
+        sid = self.lcu.get("/lol-summoner/v1/current-summoner")["summonerId"]
+        return f"/lol-item-sets/v1/item-sets/{sid}/sets"
+
+    def push_item_set(self, champ_id, items):
+        """Gemmer buildet som et item set, så det kan ses i shoppen inde i spillet
+        (samme metode som Blitz m.fl. bruger). Brugerens egne item sets bevares."""
+        path = self.item_sets_path()
+        data = self.lcu.get(path)
+        sets = [s for s in data.get("itemSets", []) if s.get("uid") != ITEM_SET_UID]
+        sets.append({
+            "uid": ITEM_SET_UID, "title": ITEM_SET_TITLE, "type": "custom",
+            "map": "any", "mode": "any", "sortrank": 0, "startedFrom": "blank",
+            "associatedChampions": [champ_id], "associatedMaps": [int(ARAM_MAP)],
+            "preferredItemSlots": [],
+            "blocks": [{"type": "Random build", "hideIfSummonerSpell": "", "showIfSummonerSpell": "",
+                        "items": [{"id": i, "count": 1} for i in items]}],
+        })
+        data["itemSets"] = sets
+        self.lcu.put(path, data)
+
+    def clear_build(self):
+        """Efter spillet: glem buildet og fjern item settet fra klienten igen."""
+        sent, self.build = self.build and self.build["sent"], None
+        if not sent:
+            return
+        try:
+            path = self.item_sets_path()
+            data = self.lcu.get(path)
+            data["itemSets"] = [s for s in data.get("itemSets", []) if s.get("uid") != ITEM_SET_UID]
+            self.lcu.put(path, data)
+        except Exception:
+            pass
+
+    def item_icon(self, iid):
+        if not self.builder.version:
+            self.builder.load()   # giver Data Dragon-versionen til ikon-adressen
+        path = os.path.join(ICON_CACHE, "items", f"{self.builder.version}-{iid}.png")
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            pass
+        data = http_get(self.builder.icon_url(iid))
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError:
+            pass
+        return data
+
+    def summary(self):
+        done = sum(1 for m in self.mastery.values() if m.get("championLevel", 0) >= TARGET_LEVEL)
+        return done, len(self.champs)
+
+    def info(self, champ_id):
+        """(navn, level, point, ejet, point til næste level)"""
+        m = self.mastery.get(champ_id, {})
+        return (self.champs.get(champ_id, f"#{champ_id}"),
+                m.get("championLevel", 0), m.get("championPoints", 0),
+                champ_id in self.owned, m.get("championPointsUntilNextLevel", 0))
+
+
+class DemoSource(LiveSource):
+    """Falske data, så man kan se UI'et uden at være i champ select."""
+
+    def connect(self):
+        self.champs = {1: "Annie", 22: "Ashe", 51: "Caitlyn", 103: "Ahri", 86: "Garen",
+                       99: "Lux", 157: "Yasuo", 412: "Thresh", 238: "Zed", 64: "Lee Sin",
+                       10: "Kayle", 11: "Master Yi", 12: "Alistar", 13: "Ryze", 14: "Sion"}
+        self.mastery = {1: {"championLevel": 12, "championPoints": 140233},
+                        22: {"championLevel": 7, "championPoints": 61200,
+                             "championPointsUntilNextLevel": 4800},
+                        103: {"championLevel": 10, "championPoints": 98000},
+                        86: {"championLevel": 3, "championPoints": 9100},
+                        99: {"championLevel": 15, "championPoints": 260500},
+                        157: {"championLevel": 9, "championPoints": 88000},
+                        412: {"championLevel": 5, "championPoints": 33000}}
+        self.owned = set(self.champs) - {238, 13}
+        self.lcu = True
+        return True
+
+    def refresh_mastery(self, force=False):
+        pass
+
+    def fetch_icon(self, champ_id):
+        # Låner ikoner fra klienten hvis den kører.
+        if not hasattr(self, "icon_lcu"):
+            self.icon_lcu = LCU(*next(find_credentials()))
+        return self.icon_lcu.raw(f"/lol-game-data/assets/v1/champion-icons/{champ_id}.png")
+
+    def profile(self, champ_id):
+        return ({"marksman"}, "kPhysical")   # Ashe
+
+    def push_item_set(self, champ_id, items):
+        pass
+
+    def asset_lcu(self):
+        # Låner billeder fra klienten hvis den kører.
+        if not hasattr(self, "icon_lcu"):
+            self.icon_lcu = LCU(*next(find_credentials()))
+        return self.icon_lcu
+
+    def load_skins(self):
+        return getattr(self, "skins", {})
+
+    def owned_skins(self):
+        return {}
+
+    def sync_matches(self, force=False):
+        """Falske kampe til demoen (samme tal hver gang)."""
+        if getattr(self, "matches", None):
+            return
+        import random
+        rnd = random.Random(7)
+        items = [3031, 3089, 3157, 6672, 3071, 3053, 3111, 3006, 3020, 3135, 6653, 3046]
+        self.matches, now = {}, 1794169513719
+        for n in range(40):
+            k, d, a = rnd.randint(2, 25), rnd.randint(3, 16), rnd.randint(5, 35)
+            self.matches[str(n)] = {
+                "id": n, "champ": rnd.choice([22, 22, 99, 157, 1, 103]), "time": now - n * 9e6,
+                "dur": rnd.randint(900, 1600), "mode": rnd.choice(["KIWI", "ARAM"]), "map": 12,
+                "win": rnd.random() < 0.55, "k": k, "d": d, "a": a,
+                "dmg": rnd.randint(12000, 60000), "taken": rnd.randint(15000, 50000),
+                "heal": rnd.randint(2000, 20000), "gold": rnd.randint(9000, 20000),
+                "lvl": rnd.randint(14, 18), "items": rnd.sample(items, 6) + [0],
+                "double": rnd.randint(0, 3), "triple": rnd.randint(0, 1),
+                "quadra": int(rnd.random() < 0.1), "penta": int(rnd.random() < 0.03)}
+        # Nogle kampe med skins, så bannerne kan ses (resten bruger standard-skin).
+        self.skins = {str(n): m["champ"] * 1000 + rnd.choice([0, 1, 1, 2, 3])
+                      for n, m in ((int(k), v) for k, v in self.matches.items()) if n % 4}
+        self.matches_rev = 1
+
+    def poll(self):
+        self.sync_matches()
+        if self.lcu is None:
+            self.connect()
+        if "--ingame" in sys.argv:
+            state = {"status": "I kamp (DEMO)", "summary": self.summary(),
+                     "overview": list(self.champs)}
+            if self.build_enabled:
+                if self.build and self.build["key"][1] != self.build_mode:
+                    self.build = None
+                self.prepare_build(22)
+                state["build"] = self.game_build()
+            return state
+        if "--lobby" in sys.argv:
+            return {"status": "I lobby (DEMO)", "summary": self.summary(),
+                    "overview": list(self.champs)}
+        return {"status": "Champ select (DEMO)",
+                "sections": [("Vælg mellem", [22, 99, 157]),
+                             ("Bænken", [86, 238, 64, 10, 11, 12, 13, 14]),
+                             ("Holdkammerater (kan byttes)", [1, 103, 412, 51])],
+                "summary": self.summary(), "overview": list(self.champs)}
+
+

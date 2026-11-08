@@ -1,0 +1,13 @@
+# Byggede filer - exe'en lægges ud som GitHub Release i stedet
+*.exe
+*.rar
+build/
+dist/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+
+# Gamle versioner (git-historikken erstatter dem)
+backup/
