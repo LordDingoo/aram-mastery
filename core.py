@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.5.3"
+VERSION = "2.5.4"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -409,6 +409,12 @@ class LiveSource:
     # (den der vises på end-of-game-skærmen). Den gemmes som en rettelse oven på de
     # gamle tal, indtil klienten selv har de nye tal (efter en genstart).
 
+    def own_level_up(self, raw):
+        """levelUpList indeholder ALLE spillere i kampen, der steg i level - ikke kun en selv."""
+        cid = raw.get("championId")
+        return any(e.get("puuid") == self.puuid and e.get("championId") == cid
+                   for e in raw.get("levelUpList") or [])
+
     def read_game_updates(self):
         if not hasattr(self, "fixes"):
             self.fixes = load_json(FIXES_FILE)
@@ -420,14 +426,14 @@ class LiveSource:
             updates.append((n, n.get("championLevel"), n.get("championPointsBeforeGame"),
                             n.get("championPointsGained"),
                             # level-up via mastery-mærke kan stå i levelUpList i stedet for flaget
-                            n.get("championLevelUp") or bool(n.get("levelUpList")),
+                            n.get("championLevelUp") or self.own_level_up(n),
                             n.get("championPointsUntilNextLevelAfterGame")))
         except Exception:
             pass
         try:   # findes kun mens end-of-game-skærmen er der
             u = self.lcu.get("/lol-end-of-game/v1/champion-mastery-updates")
             updates.append((u, u.get("level"), u.get("pointsBeforeGame"), u.get("pointsGained"),
-                            u.get("hasLeveledUp") or bool(u.get("levelUpList")), u.get("pointsUntilNextLevelAfterGame")))
+                            u.get("hasLeveledUp") or self.own_level_up(u), u.get("pointsUntilNextLevelAfterGame")))
         except Exception:
             pass
         changed = False
