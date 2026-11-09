@@ -50,14 +50,18 @@
 
 ## Download
 
-Hent den nyeste `ARAM Mastery X.Y.Z.exe` under **[Releases](../../releases)** og kør den. Der skal ikke installeres noget.
+1. Hent den nyeste **`ARAM Mastery X.Y.Z.zip`** under **[Releases](../../releases)**.
+2. Højreklik på zip-filen, vælg **Udpak alle**, og åbn mappen.
+3. Start **`ARAM Mastery.exe`**. Lad den blive i mappen sammen med `_internal`, som den skal bruge.
 
 **Krav**
 - Windows 10 eller 11. Appen bruger Edge WebView2, som følger med Windows.
 - League of Legends-klienten skal køre. Appen læser fra klientens lokale API og ændrer ikke noget, bortset fra at random build gemmes som et item set.
 - Internet første gang, så item-listen og billederne kan hentes. Derefter gemmes de lokalt.
 
-> Windows viser måske *"Windows beskyttede din pc"*, fordi exe-filen ikke er signeret. Tryk på **Flere oplysninger** og derefter **Kør alligevel**.
+**Hvis Windows blokerer den**
+- *"Windows beskyttede din pc"* (SmartScreen) vises, fordi appen ikke er signeret med et betalt certifikat. Tryk på **Flere oplysninger** og derefter **Kør alligevel**.
+- Hvis **Microsoft Defender** fjerner filen som "Trojan ... !ml", er det en fejlagtig maskinlærings-alarm, som rammer mange små Python-programmer. Appen indeholder ingen skadelig kode, og al kode ligger her i repoet. Gendan filen under *Windows-sikkerhed → Beskyttelseshistorik*, eller rapportér den som fejlalarm hos Microsoft: https://www.microsoft.com/wdsi/filesubmission
 
 ## Hvor kommer tallene fra?
 
@@ -80,11 +84,13 @@ python aram_mastery.py --demo           # falske data: champ select
 python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ```
 
-### Byg exe-filen
+### Byg appen
 
 ```bash
-pyinstaller --onefile --noconsole --name "ARAM Mastery 2.5.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
+python build.py
 ```
+
+Laver mappen `ARAM Mastery X.Y.Z` med `ARAM Mastery.exe` og zip-filen til udgivelse. Appen bygges som mappe og ikke som én selvudpakkende exe, fordi antivirus ofte fejlagtigt markerer den slags.
 
 Versionsnummeret står i `VERSION` i `core.py`.
 

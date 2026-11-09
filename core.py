@@ -9,7 +9,6 @@ import json
 import os
 import queue
 import ssl
-import subprocess
 import sys
 import threading
 import time
@@ -17,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.5.0"
+VERSION = "2.5.1"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -111,22 +110,34 @@ def find_credentials():
             yield parts[2], parts[3]
         except Exception:
             continue
-    # 2) Læs port/token direkte fra LeagueClientUx-processen (langsommere, men altid frisk).
+    # 2) Læs port/token fra LeagueClientUx-processens kommandolinje (altid frisk). Sker direkte
+    #    med psutil - tidligere via en skjult PowerShell, som antivirus opfattede som mistænkeligt.
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-CimInstance Win32_Process -Filter \"name='LeagueClientUx.exe'\").CommandLine"],
-            capture_output=True, text=True, timeout=10,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ).stdout
-        port = token = None
-        for part in out.replace('"', " ").split():
-            if part.startswith("--app-port="):
-                port = part.split("=", 1)[1]
-            elif part.startswith("--remoting-auth-token="):
-                token = part.split("=", 1)[1]
-        if port and token:
-            yield port, token
+        import psutil
+        for proc in psutil.process_iter(["name"]):
+            if (proc.info.get("name") or "").lower() != "leagueclientux.exe":
+                continue
+            port = token = None
+            try:
+                args = proc.cmdline()
+            except (psutil.AccessDenied, psutil.NoSuchProcess):
+                continue
+            for part in args:
+                part = part.strip('"')
+                if part.startswith("--app-port="):
+                    port = part.split("=", 1)[1]
+                elif part.startswith("--remoting-auth-token="):
+                    token = part.split("=", 1)[1]
+            if port and token:
+                yield port, token
+            # League installeret et andet sted end C:/D:? Så ligger lockfilen ved siden af exe'en.
+            try:
+                lock = os.path.join(os.path.dirname(proc.exe()), "lockfile")
+                with open(lock, encoding="utf-8") as f:
+                    parts = f.read().strip().split(":")
+                yield parts[2], parts[3]
+            except Exception:
+                pass
     except Exception:
         pass
 

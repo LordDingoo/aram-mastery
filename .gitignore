@@ -1,6 +1,8 @@
 # Byggede filer - exe'en lægges ud som GitHub Release i stedet
 *.exe
 *.rar
+*.zip
+ARAM Mastery */
 build/
 dist/
 *.spec
