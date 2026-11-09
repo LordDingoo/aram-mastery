@@ -38,6 +38,8 @@
 
 **Efter kampen.** Sejr eller tab med dine tal sammenlignet med dit snit med championen, mastery-point og karakter, rekorder du slog, achievements du låste op og et link til hele kampen.
 
+**Dansk og engelsk.** Vælg sprog under Settings. Det skifter med det samme, også tekster fra klienten, achievements og holdanalysen, og tal vises i engelsk format.
+
 **Random build.** Laver et tilfældigt build (helt tilfældigt eller tilpasset din champion) i champ select, viser det i loading screen og sender det til shoppen i spillet som et item set.
 
 <p align="center">
@@ -81,7 +83,7 @@ python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ### Byg exe-filen
 
 ```bash
-pyinstaller --onefile --noconsole --name "ARAM Mastery 2.4.3" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
+pyinstaller --onefile --noconsole --name "ARAM Mastery 2.5.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
 ```
 
 Versionsnummeret står i `VERSION` i `core.py`.
@@ -93,7 +95,7 @@ Versionsnummeret står i `VERSION` i `core.py`.
 | `core.py` | Alt der snakker med League-klienten: mastery, champ select, match history, skins, rerolls, kampdetaljer og random builds |
 | `stats.py` | Statistik, rekorder, streaks, reroll-statistik og achievements, beregnet ud fra de gemte kampe |
 | `aram_mastery.py` | Vinduet (pywebview), en lille lokal server på 127.0.0.1, holdanalyse og anbefalinger |
-| `web/` | Brugerfladen: `index.html`, `style.css`, `app.js` (kerne og navigation) og `js/` (én fil pr. side) |
+| `web/` | Brugerfladen: `index.html`, `style.css`, `app.js` (kerne og navigation) og `js/` (én fil pr. side; `i18n.js` er den engelske oversættelse) |
 | `champion_roles.json` | Lokale rettelser til holdanalysens champion-klassificering |
 | `assets/` | App-ikonet og scriptet der laver det (`make_icon.py`) |
 

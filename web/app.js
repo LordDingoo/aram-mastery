@@ -144,6 +144,7 @@ function updateNav() {
 
 function render() {
   if (!S) return;
+  if (S.settings && S.settings.language) setLanguage(S.settings.language);
   document.body.classList.toggle("connected", !!S.connected);
   $("#status").textContent = S.status || "";
   if (S.target) $("#target").textContent = S.target;

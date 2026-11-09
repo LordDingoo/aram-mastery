@@ -92,5 +92,5 @@ function chartSVG(el, points, opts = {}) {
 function streakStrip(games) {
   return `<div class="strip-row">${games.map(m => `
     <span class="wl ${m.win ? "w" : "l"}" data-match="${m.id}"
-      data-tip="${m.win ? "Sejr" : "Tab"} · ${m.k}/${m.d}/${m.a} · ${shortDate(m.time)}">${m.win ? "S" : "T"}</span>`).join("")}</div>`;
+      data-tip="${m.win ? "Sejr" : "Tab"} · ${m.k}/${m.d}/${m.a} · ${shortDate(m.time)}">${m.win ? (LANG === "en" ? "W" : "S") : (LANG === "en" ? "L" : "T")}</span>`).join("")}</div>`;
 }

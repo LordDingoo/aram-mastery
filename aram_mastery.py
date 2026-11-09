@@ -381,7 +381,7 @@ class Backend:
 
     def public_settings(self):
         return {"buildEnabled": self.source.build_enabled, "buildMode": self.source.build_mode,
-                "onTop": self.settings.get("ontop", True)}
+                "onTop": self.settings.get("ontop", True), "language": self.settings.get("language", "da")}
 
     def ambient(self):
         """Baggrunden: den champion du har spillet mest, i dit yndlings-skin."""
@@ -452,6 +452,8 @@ class Backend:
         if data.get("build_mode") in ("champ", "random"):
             self.source.build_mode = data["build_mode"]
             self.settings["build_mode"] = self.source.build_mode
+        if data.get("language") in ("da", "en"):
+            self.settings["language"] = data["language"]
         if "ontop" in data:
             self.settings["ontop"] = bool(data["ontop"])
             if self.window:

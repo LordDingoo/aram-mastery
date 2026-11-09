@@ -9,6 +9,11 @@ function renderSettings(fresh) {
         <div class="stepper"><button id="st-down" aria-label="Lavere mål">−</button><b id="st-target"></b><button id="st-up" aria-label="Højere mål">+</button></div></div>
     </section>
     <section class="glass set-card">
+      <h3>Sprog</h3>
+      <div class="set-row"><span>Appens sprog</span>
+        ${seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "da")}</div>
+    </section>
+    <section class="glass set-card">
       <h3>Vindue</h3>
       <div class="set-row"><span>Altid øverst over andre vinduer</span>
         <label class="switch"><input type="checkbox" id="st-ontop"><i></i></label></div>
@@ -37,6 +42,7 @@ function renderSettings(fresh) {
   $("#st-down").addEventListener("click", () => post({ target_level: S.target - 1 }));
   $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
   $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
+  bindSeg("st-lang", v => post({ language: v }));
   $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
   bindSeg("build-mode", v => post({ build_mode: v }));
   $("#st-sound").checked = ui.sound === true;
