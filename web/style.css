@@ -658,22 +658,137 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .tier-legend { display: inline-flex; gap: 3px; margin-left: auto; align-items: center; }
 .tier-legend i { width: 10px; height: 10px; border-radius: 50%; background: var(--tc); }
 
-/* notifikation (diskret, nederst til højre) */
-#toasts { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: flex; flex-direction: column; gap: 8px; }
-.toast {
-  display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 10px; min-width: 220px; cursor: pointer;
-  background: rgba(10, 14, 22, .92); border: 1px solid rgba(200, 170, 110, .6); border-radius: 12px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, .5), 0 0 20px rgba(200, 170, 110, .2); backdrop-filter: blur(10px);
-  animation: toastIn .5s var(--ease);
-  transition: opacity .5s, transform .5s;
+/* notifikation: øverst i midten, bliver til man lukker den */
+#toasts {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(440px, calc(100% - 32px));
 }
-.toast.out { opacity: 0; transform: translateX(20px); }
-@keyframes toastIn { from { opacity: 0; transform: translateY(14px); } }
-.toast-icon:not(.t1):not(.t2):not(.t3):not(.t4):not(.t5):not(.t6) { --tc: var(--gold-hi); }
-.toast-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--tc); border: 1px solid var(--tc); background: radial-gradient(circle, color-mix(in srgb, var(--tc) 30%, transparent), transparent 70%); }
-.toast-icon svg { width: 20px; height: 20px; }
-.toast small { display: block; font-size: 10px; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
-.toast b { font: 700 14px "Cinzel", serif; color: var(--gold-hi); }
+.toast {
+  --tc: var(--gold-hi);
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 40px 12px 12px; cursor: pointer;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tc) 22%, rgba(10, 14, 22, .96)), rgba(10, 14, 22, .96) 55%);
+  border: 1px solid color-mix(in srgb, var(--tc) 70%, transparent); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .6), 0 0 32px color-mix(in srgb, var(--tc) 40%, transparent);
+  backdrop-filter: blur(12px);
+  animation: toastDrop .65s cubic-bezier(.2, 1.4, .4, 1);
+  transition: opacity .4s, transform .4s;
+}
+.toast::after {   /* lysglimt der løber over notifikationen, når den kommer */
+  content: ""; position: absolute; inset: 0; border-radius: 14px; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .25) 50%, transparent 70%);
+  background-size: 250% 100%; animation: toastShine 1.6s .3s ease-out both;
+}
+@keyframes toastDrop { from { opacity: 0; transform: translateY(-30px) scale(.94); } }
+@keyframes toastShine { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.toast.t1 { --tc: #cd8a4e; } .toast.t2 { --tc: #c7d0dc; } .toast.t3 { --tc: #e9c46a; }
+.toast.t4 { --tc: #4fd1c5; } .toast.t5 { --tc: #8fb3ff; } .toast.t6 { --tc: #d68bff; }
+.toast.out { opacity: 0; transform: translateY(-16px); }
+.toast.hidden { display: none; }
+.toast-icon {
+  position: relative; flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--tc); border: 2px solid var(--tc);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--tc) 40%, transparent), rgba(11, 15, 23, .9) 70%);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--tc) 55%, transparent);
+  animation: iconPop .8s .15s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+@keyframes iconPop { from { transform: scale(.3) rotate(-25deg); opacity: 0; } }
+.toast-icon svg { width: 26px; height: 26px; }
+.toast-icon em {
+  position: absolute; right: -4px; bottom: -3px; min-width: 20px; height: 20px; border-radius: 10px; padding: 0 5px;
+  font: 800 11px/20px "Cinzel", serif; font-style: normal; text-align: center; color: #0b0f17; background: var(--tc);
+  box-shadow: 0 0 0 2px #0b0f17;
+}
+.toast-text { min-width: 0; }
+.toast-text small { display: block; font-size: 10px; font-weight: 700; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+.toast-text b { display: block; font: 800 19px/1.2 "Cinzel", serif; color: var(--text); text-shadow: 0 0 14px color-mix(in srgb, var(--tc) 50%, transparent); }
+.toast-tier { font-size: 12px; font-weight: 700; color: var(--tc); }
+.toast-x {
+  position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 6px; border: 0; cursor: pointer;
+  background: rgba(255, 255, 255, .06); color: var(--muted); font-size: 16px; line-height: 1;
+}
+.toast-x:hover { color: var(--text); background: rgba(255, 255, 255, .12); }
+.toast-more {
+  padding: 6px 14px; border-radius: 20px; cursor: pointer; font-size: 12px; font-weight: 700;
+  background: rgba(10, 14, 22, .92); border: 1px solid var(--gold); color: var(--gold-hi);
+}
+
+/* ulæste på fanen + "Ny" på kortene */
+.nav-badge {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 5px;
+  border-radius: 9px; font-size: 10px; font-weight: 800; color: #0b0f17;
+  background: linear-gradient(180deg, #ffe08a, #e8a33d); box-shadow: 0 0 10px rgba(232, 163, 61, .7);
+  animation: pulse 1.6s ease-in-out infinite; vertical-align: 1px;
+}
+.nav-badge[hidden] { display: none; }
+.new-tag {
+  flex: none; padding: 1px 7px; border-radius: 10px; font-size: 10px; font-weight: 800; letter-spacing: .04em;
+  color: #0b0f17; background: linear-gradient(180deg, #ffe08a, #e8a33d); box-shadow: 0 0 10px rgba(232, 163, 61, .6);
+}
+.achv.is-new { box-shadow: 0 0 0 1px var(--tc), 0 0 24px color-mix(in srgb, var(--tc) 45%, transparent); }
+
+/* ---------- mastery-fejring ---------- */
+
+#celebrate {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; overflow: hidden;
+  opacity: 0; transition: opacity .45s ease;
+}
+#celebrate.show { opacity: 1; }
+#celebrate.hide { opacity: 0; }
+.cel-bg {
+  position: absolute; inset: -30px; background: center 20% / cover no-repeat;
+  filter: saturate(1.2) brightness(.75); transform: scale(1.18);
+  transition: transform 6s cubic-bezier(.2, .8, .2, 1);
+}
+#celebrate.show .cel-bg { transform: scale(1.04); }
+.cel-shade {
+  position: absolute; inset: 0;
+  background: radial-gradient(70% 55% at 50% 42%, rgba(8, 11, 18, .2), rgba(8, 11, 18, .85) 75%),
+              linear-gradient(0deg, rgba(8, 11, 18, .9), transparent 55%);
+}
+.cel-confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.cel-content { position: relative; z-index: 3; text-align: center; padding: 20px; }
+.cel-kicker {
+  font: 700 13px "Cinzel", serif; letter-spacing: .3em; text-transform: uppercase; color: var(--gold-hi);
+  text-shadow: 0 0 16px rgba(200, 170, 110, .8); opacity: 0; animation: celUp .6s .25s ease-out forwards;
+}
+.cel-crest-wrap { position: relative; width: 260px; height: 220px; margin: 6px auto 0; display: grid; place-items: center; }
+.cel-rays {
+  position: absolute; width: 420px; height: 420px; border-radius: 50%; opacity: 0;
+  background: repeating-conic-gradient(from 0deg, rgba(240, 220, 160, .28) 0deg 6deg, transparent 6deg 18deg);
+  mask: radial-gradient(circle, #000 15%, transparent 65%); -webkit-mask: radial-gradient(circle, #000 15%, transparent 65%);
+  animation: raysIn .8s .35s ease-out forwards, raysSpin 18s linear infinite;
+}
+@keyframes raysIn { to { opacity: 1; } }
+@keyframes raysSpin { to { transform: rotate(360deg); } }
+.cel-crest {
+  position: relative; width: 240px; max-height: 210px; object-fit: contain; opacity: 0;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, .7)) drop-shadow(0 0 26px rgba(240, 210, 140, .6));
+  animation: crestIn 1s .2s cubic-bezier(.2, 1.5, .35, 1) forwards, crestGlow 2.4s 1.2s ease-in-out infinite;
+}
+@keyframes crestIn { from { opacity: 0; transform: scale(.2) translateY(60px) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes crestGlow { 50% { filter: drop-shadow(0 8px 20px rgba(0, 0, 0, .7)) drop-shadow(0 0 42px rgba(255, 225, 160, .95)); } }
+.cel-level {
+  margin-top: 4px; font: 800 44px/1 "Cinzel", serif; letter-spacing: .04em;
+  background: var(--gold-grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .8)); opacity: 0; animation: celUp .6s .7s ease-out forwards;
+}
+.cel-name {
+  margin: 6px 0 0; font: 700 26px "Cinzel", serif; color: var(--text); text-shadow: 0 2px 10px #000;
+  opacity: 0; animation: celUp .6s .85s ease-out forwards;
+}
+.cel-sub { margin-top: 8px; font-size: 14px; color: #d7dce5; text-shadow: 0 1px 6px #000; opacity: 0; animation: celUp .6s 1s ease-out forwards; }
+.cel-btn {
+  margin-top: 22px; padding: 10px 30px; border: 0; border-radius: 10px; cursor: pointer;
+  font: 700 14px "Cinzel", serif; letter-spacing: .08em; color: var(--bg);
+  background: var(--gold-grad); box-shadow: 0 0 22px rgba(200, 170, 110, .55);
+  opacity: 0; animation: celUp .6s 1.3s ease-out forwards; transition: transform .2s, box-shadow .2s;
+}
+.cel-btn:hover { transform: translateY(-2px); box-shadow: 0 0 32px rgba(200, 170, 110, .8); }
+@keyframes celUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+/* mål nået: grøn-guld glød og større tekst */
+#celebrate.goal .cel-kicker { color: #9ff5c0; text-shadow: 0 0 18px rgba(70, 201, 123, .9); }
+#celebrate.goal .cel-rays { background: repeating-conic-gradient(from 0deg, rgba(160, 245, 190, .3) 0deg 6deg, transparent 6deg 18deg); }
+#celebrate.goal .cel-level { font-size: 52px; }
 
 /* ---------- kampvisning ---------- */
 

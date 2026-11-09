@@ -17,7 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5

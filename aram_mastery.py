@@ -51,7 +51,8 @@ class Backend:
             source.build_mode = self.settings["build_mode"]
         self.state = {"status": "Starter...", "connected": False}
         self.achievements = []        # seneste beregning (til siden)
-        self.toasts = []              # nyligt oplåste achievements (diskret notifikation)
+        self.toasts = []              # nyligt oplåste achievements (notifikation)
+        self.celebrations = []        # mastery-stigninger der skal fejres
         self.ach_key = None
         threading.Thread(target=self.worker, daemon=True).start()
 
@@ -59,6 +60,7 @@ class Backend:
         while True:
             try:
                 st = self.source.poll()
+                self.check_mastery_ups()
                 self.check_achievements()
                 self.state = self.public_state(st)
             except Exception as e:
@@ -145,7 +147,56 @@ class Backend:
                 self.toasts.append({"id": f"{aid}-{lvl}", "name": a["name"], "icon": a["icon"], "level": lvl,
                                     "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1],
                                     "ts": int(time.time() * 1000)})
-            self.toasts = self.toasts[-5:]
+            self.toasts = self.toasts[-8:]
+            self.flash()
+
+    # ---- mastery-fejring
+    #
+    # Sidst sete mastery-level pr. champion gemmes i mastery_seen_<puuid>.json. Er en
+    # champion steget siden (også mens appen var lukket), fejres det. Første gang appen
+    # ser en konto, gemmes levels bare uden fejring.
+
+    def check_mastery_ups(self):
+        src = self.source
+        if not src.champs or not getattr(src, "mastery", None):
+            return
+        puuid = getattr(src, "puuid", None)
+        demo = isinstance(src, core.DemoSource)
+        if not demo and not puuid:
+            return
+        path = None if demo else os.path.join(core.DATA_DIR, f"mastery_seen_{puuid}.json")
+        seen = getattr(self, "demo_seen", None) if demo else core.load_json(path)
+        current = {str(cid): m.get("championLevel", 0) for cid, m in src.mastery.items()}
+        if seen:
+            ups = [(int(c), seen.get(c, 0), lv) for c, lv in current.items() if lv > seen.get(c, 0) and c in seen]
+            for cid, before, after in ups:
+                self.celebrations.append({
+                    "id": f"{cid}-{after}-{int(time.time())}", "champ": cid, "from": before, "level": after,
+                    "target": core.TARGET_LEVEL, "reachedTarget": before < core.TARGET_LEVEL <= after,
+                    "skin": self.favorites().get(cid, 0), "ts": int(time.time() * 1000)})
+            if ups:
+                self.celebrations = self.celebrations[-5:]
+                self.flash()
+        if current != seen:
+            merged = dict(seen or {}, **current)
+            if demo:
+                self.demo_seen = merged
+            else:
+                core.save_json(path, merged)
+
+    def flash(self):
+        """Få appen til at blinke i proceslinjen, hvis den ikke er i forgrunden."""
+        try:
+            hwnd = self.window.native.Handle.ToInt64()
+
+            class FLASHWINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("dwFlags", ctypes.c_uint),
+                            ("uCount", ctypes.c_uint), ("dwTimeout", ctypes.c_uint)]
+            # FLASHW_ALL (3) | FLASHW_TIMERNOFG (12): blink til vinduet kommer i forgrunden
+            info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 3 | 12, 0, 0)
+            ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+        except Exception:
+            pass
 
     # ---- champ select: team-analyse og anbefalinger
 
@@ -248,6 +299,7 @@ class Backend:
             "favorites": self.favorites(),
             "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,
             "toasts": self.toasts,
+            "celebrations": self.celebrations,
             # [opnåede levels, levels i alt]
             "achievementCount": [sum(a["level"] for a in self.achievements),
                                  sum(a["maxLevel"] for a in self.achievements)],

@@ -13,6 +13,13 @@ function renderSettings(fresh) {
       <div class="set-row"><span>Altid øverst over andre vinduer</span>
         <label class="switch"><input type="checkbox" id="st-ontop"><i></i></label></div>
     </section>
+    <section class="glass set-card">
+      <h3>Fejringer</h3>
+      <div class="set-row"><span>Spil en lille fanfare, når en champion stiger i mastery</span>
+        <label class="switch"><input type="checkbox" id="st-sound"><i></i></label></div>
+      <div class="set-row" style="margin-top:8px"><span class="muted">Se hvordan det ser ud</span>
+        <button class="ghost-btn" id="st-test-cel">Prøv fejringen</button></div>
+    </section>
     <section class="glass build-panel set-card" id="build-panel">
       <div class="build-head"><h3>🎲 Random build</h3>
         <label class="switch" title="Slå random build til/fra"><input type="checkbox" id="build-on"><i></i></label></div>
@@ -32,6 +39,13 @@ function renderSettings(fresh) {
   $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
   $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
   bindSeg("build-mode", v => post({ build_mode: v }));
+  $("#st-sound").checked = ui.sound !== false;
+  $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); });
+  $("#st-test-cel").addEventListener("click", () => {
+    const owned = S.overview.filter(id => champ(id) && champ(id).owned && champ(id).level > 0);
+    const id = owned[Math.floor(Math.random() * owned.length)] || S.overview[0];
+    testCelebrate(id, champ(id).level, champ(id).level >= S.target);
+  });
   updateSettings();
 }
 

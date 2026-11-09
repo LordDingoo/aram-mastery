@@ -140,6 +140,7 @@ function render() {
   if (S.version) document.title = `ARAM Mastery ${S.version}`;
   updateNav();
   showToasts();
+  checkCelebrations();
 
   let next;
   if (!S.connected) next = "waiting";
@@ -373,6 +374,8 @@ view.addEventListener("click", e => {
 
 // ---------------------------------------------------------------- achievement-notifikationer
 
+// Vises øverst i midten og bliver, til man lukker den - achievements låses typisk op
+// lige efter en kamp, mens man kigger på klienten. Ulæste tælles også på fanen.
 function showToasts() {
   const seen = new Set(load("seenToasts", { ids: [] }).ids);
   const box = $("#toasts");
@@ -381,16 +384,51 @@ function showToasts() {
     if (seen.has(key)) continue;
     seen.add(key);
     const el = document.createElement("div");
-    el.className = "toast";
-    el.innerHTML = `<span class="toast-icon${t.level ? ` t${t.level}` : ""}">${achIcon(t.icon)}</span><div><small></small><b></b></div>`;
-    $("small", el).textContent = t.level ? `Level ${t.level} · ${t.tier}` : "Achievement låst op";
+    el.className = `toast${t.level ? ` t${t.level}` : ""}`;
+    el.innerHTML = `<span class="toast-icon">${achIcon(t.icon)}${t.level ? `<em>${t.level}</em>` : ""}</span>
+      <div class="toast-text"><small>Achievement låst op</small><b></b><span class="toast-tier"></span></div>
+      <button class="toast-x" aria-label="Luk">×</button>`;
     $("b", el).textContent = t.name;
-    el.addEventListener("click", () => { el.remove(); setTab("achievements"); });
+    $(".toast-tier", el).textContent = t.level ? `Level ${t.level} · ${t.tier}` : "";
+    const close = () => { el.classList.add("out"); setTimeout(() => { el.remove(); layoutToasts(); }, 400); };
+    $(".toast-x", el).addEventListener("click", e => { e.stopPropagation(); close(); });
+    el.addEventListener("click", () => { close(); setTab("achievements"); });
     box.appendChild(el);
-    setTimeout(() => el.classList.add("out"), 6000);
-    setTimeout(() => el.remove(), 6600);
   }
-  save("seenToasts", { ids: [...seen].slice(-50) });
+  save("seenToasts", { ids: [...seen].slice(-80) });
+  layoutToasts();
+  updateAchBadge();
+}
+
+// Mange på én gang: vis højst 3, resten samles i "+N mere"
+function layoutToasts() {
+  const box = $("#toasts");
+  const all = $$(".toast", box);
+  all.forEach((x, i) => x.classList.toggle("hidden", i >= 3));
+  let more = $(".toast-more", box);
+  if (all.length > 3) {
+    if (!more) {
+      more = document.createElement("button"); more.className = "toast-more"; box.appendChild(more);
+      more.addEventListener("click", () => setTab("achievements"));
+    }
+    more.textContent = `+${all.length - 3} mere – se alle`;
+  } else if (more) more.remove();
+}
+
+// Ulæste achievement-levels: notifikationer der ikke er "set" på Achievements-siden
+function unreadToasts() {
+  const ack = new Set(load("ackToasts", { ids: [] }).ids);
+  return (S.toasts || []).filter(t => !ack.has(`${t.id}:${t.ts}`));
+}
+function ackToasts() {
+  save("ackToasts", { ids: (S.toasts || []).map(t => `${t.id}:${t.ts}`).slice(-80) });
+  $$("#toasts .toast, #toasts .toast-more").forEach(x => x.remove());
+  updateAchBadge();
+}
+function updateAchBadge() {
+  const n = S ? unreadToasts().length : 0;
+  const b = $("#ach-badge");
+  b.textContent = n; b.hidden = !n;
 }
 
 // ---------------------------------------------------------------- top-knapper

@@ -4,7 +4,7 @@
 // der gav det seneste level (når det kom fra en kamp).
 
 const TIER_NAMES = ["Bronze", "Sølv", "Guld", "Platin", "Diamant", "Mester"];
-let ach = null, achKey = "";
+let ach = null, achKey = "", achNew = new Set();
 const aui = load("ach", { show: "all" });
 
 async function renderAchievements(fresh) {
@@ -14,6 +14,7 @@ async function renderAchievements(fresh) {
     if (fresh && !ach) view.innerHTML = `<div class="empty"><div class="spinner"></div></div>`;
     try { ach = (await getJSON("/api/achievements")).achievements; } catch { achKey = ""; return; }
     if (current !== "achievements") return;
+    if (fresh) { achNew = new Set(unreadToasts().map(t => t.id.replace(/-\d+$/, ""))); ackToasts(); }
     drawAchievements(fresh);
   }
 }
@@ -76,10 +77,10 @@ function achCard(a, i) {
     : `<div class="ach-prog t${a.level + 1}"><i style="width:${(achProgress(a) * 100).toFixed(1)}%"></i></div>
        <span class="ach-num">${achValue(a, a.value)} / ${a.lower ? `under ${a.next}:00` : achValue(a, a.next)}
        ${a.level ? `<span class="muted"> · næste: ${TIER_NAMES[a.level]}</span>` : ""}</span>`;
-  return `<div class="glass achv lv${a.level}${maxed ? " maxed" : ""}" style="--i:${i}" ${a.gameId ? `data-match="${a.gameId}"` : ""}>
+  return `<div class="glass achv lv${a.level}${maxed ? " maxed" : ""}${achNew.has(a.id) ? " is-new" : ""}" style="--i:${i}" ${a.gameId ? `data-match="${a.gameId}"` : ""}>
     <span class="ach-icon">${achIcon(a.icon)}${a.level ? `<em>${a.level}</em>` : ""}</span>
     <div class="ach-body">
-      <div class="ach-top"><b>${esc(a.name)}</b>${tier ? `<span class="tier-tag t${a.level}">${tier}</span>` : ""}</div>
+      <div class="ach-top"><b>${esc(a.name)}</b>${tier ? `<span class="tier-tag t${a.level}">${tier}</span>` : ""}${achNew.has(a.id) ? `<span class="new-tag">Ny</span>` : ""}</div>
       <p>${esc(a.description)}</p>
       ${nextLine}
       ${liveNote}
