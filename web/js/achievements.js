@@ -70,8 +70,9 @@ function achCard(a, i) {
     const date = a.dates[String(k + 1)];
     return `<i class="pip t${k + 1}${done ? " on" : ""}" data-tip="Level ${k + 1} · ${TIER_NAMES[k]}: ${esc(label)}${done && date ? `\nLåst op ${shortDate(date)}` : ""}"></i>`;
   }).join("");
+  const liveNote = a.live ? `<span class="ach-live" data-tip="Følger dit nuværende mastery-mål (level ${S.target}). Hæver du målet, kan levelet gå ned igen.">Følger dit mål: level ${S.target}</span>` : "";
   const nextLine = maxed
-    ? `<span class="ach-date">Højeste level nået ${lastDate ? shortDate(lastDate) : ""}</span>`
+    ? `<span class="ach-date">${a.live ? "Højeste level" : `Højeste level nået ${lastDate ? shortDate(lastDate) : ""}`}</span>`
     : `<div class="ach-prog t${a.level + 1}"><i style="width:${(achProgress(a) * 100).toFixed(1)}%"></i></div>
        <span class="ach-num">${achValue(a, a.value)} / ${a.lower ? `under ${a.next}:00` : achValue(a, a.next)}
        ${a.level ? `<span class="muted"> · næste: ${TIER_NAMES[a.level]}</span>` : ""}</span>`;
@@ -81,6 +82,7 @@ function achCard(a, i) {
       <div class="ach-top"><b>${esc(a.name)}</b>${tier ? `<span class="tier-tag t${a.level}">${tier}</span>` : ""}</div>
       <p>${esc(a.description)}</p>
       ${nextLine}
+      ${liveNote}
       <div class="pips">${pips}</div>
     </div>
   </div>`;

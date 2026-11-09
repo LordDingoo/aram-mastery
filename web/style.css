@@ -652,6 +652,7 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .ach-prog i { display: block; height: 100%; background: var(--tc); border-radius: 2px; box-shadow: 0 0 6px var(--tc); }
 .ach-num { font-size: 11px; color: var(--text); }
 .pips { display: flex; gap: 4px; margin-top: 7px; }
+.ach-live { display: block; margin-top: 5px; font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--muted); cursor: help; }
 .pip { width: 14px; height: 4px; border-radius: 2px; background: var(--line); cursor: help; }
 .pip.on { background: var(--tc); box-shadow: 0 0 5px var(--tc); }
 .tier-legend { display: inline-flex; gap: 3px; margin-left: auto; align-items: center; }

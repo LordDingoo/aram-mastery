@@ -289,7 +289,8 @@ def _static(value):
     return value, lambda t: None
 
 
-# id, kategori, navn, ikon, beskrivelse (med {n}), tærskler, måling, (lavere er bedre?)
+# id, kategori, navn, ikon, beskrivelse (med {n}), tærskler, måling, valgfrit {"lower": lavere er
+# bedre, "live": level følger den nuværende værdi og gemmes ikke}
 ACH_DEFS = [
     # ---- Multikills
     ("pentakill", "Multikills", "Pentakill", "penta", "Få {n} pentakills i alt.", [1, 5, 10, 25, 50],
@@ -335,7 +336,7 @@ ACH_DEFS = [
     ("wins", "Sejre", "Sejrherre", "laurel2", "Vind {n} ARAM-kampe.", [10, 50, 100, 250, 500, 1000],
      lambda g, x: _cumulative(g, lambda m: 1 if m["win"] else 0)),
     ("speedrun", "Sejre", "Lynkrig", "burst", "Vind en kamp på under {n} minutter.", [20, 18, 16, 14, 12],
-     lambda g, x: _fastest_win(g), True),
+     lambda g, x: _fastest_win(g), {"lower": True}),
 
     # ---- Champions
     ("jack", "Champions", "Jack of All Trades", "cards", "Spil {n} forskellige champions i ARAM.",
@@ -344,8 +345,11 @@ ACH_DEFS = [
      [10, 25, 50, 100, 250, 500], lambda g, x: _specialist(g)),
     ("collector", "Champions", "Collector", "gem", "Nå mastery level 10 på {n} champions.",
      [1, 5, 10, 25, 50, 100], lambda g, x: _static(sum(1 for lv, _ in x["mastery"].values() if lv >= 10))),
+    # "live": følger dit nuværende mastery-mål. Målet kan ændres frit, så levels gemmes ikke
+    # permanent (ellers kunne man sætte målet til 1 og låse alt op for altid).
     ("target", "Champions", "Champion Master", "crown", "Nå dit mastery-mål med {n} champions.",
-     [1, 10, 25, 50, 100, 150], lambda g, x: _static(sum(1 for lv, _ in x["mastery"].values() if lv >= x["target"]))),
+     [1, 10, 25, 50, 100, 150], lambda g, x: _static(sum(1 for lv, _ in x["mastery"].values() if lv >= x["target"])),
+     {"live": True}),
     ("mastery_points", "Champions", "Hengiven", "stars", "Saml {n} mastery-point i alt.",
      [250000, 1000000, 2500000, 5000000, 10000000], lambda g, x: _static(sum(p for _, p in x["mastery"].values()))),
     ("skins", "Champions", "Fashionista", "gem", "Spil med {n} forskellige skins.", [5, 10, 25, 50, 100],
@@ -375,9 +379,9 @@ ACH_DEFS = [
 # Gamle (1.x/2.0.0) achievement-id'er -> (nyt id, level), så tidligere oplåsninger bevares
 LEGACY = {"first_blood": ("killer", 1), "pentakill": ("pentakill", 1), "unstoppable": ("unstoppable", 4),
           "comeback": ("comeback", 2), "damage_dealer": ("damage_dealer", 4), "jack": ("jack", 2),
-          "collector": ("collector", 4), "specialist": ("specialist", 4), "champion_master": ("target", 1),
+          "collector": ("collector", 4), "specialist": ("specialist", 4),
           "games_100": ("games", 2), "games_500": ("games", 4), "games_1000": ("games", 5),
-          "wins_50": ("wins", 2), "wins_100": ("wins", 3), "target_10": ("target", 2)}
+          "wins_50": ("wins", 2), "wins_100": ("wins", 3)}   # champion_master/target_10 følger nu målet live
 
 
 def migrate_legacy(unlocked):
@@ -394,14 +398,25 @@ def migrate_legacy(unlocked):
 def update_achievements(games, mastery, target, selects, stored, now_ms):
     """Regner alle achievements ud og opdaterer stored ({id: {level: ms}}).
     mastery: {champ: (level, point)}; selects: liste af champ select-registreringer (med "time").
-    Returnerer (liste til UI, nye [(id, level)]). Et opnået level forsvinder aldrig igen."""
+    Returnerer (liste til UI, nye [(id, level)]). Et opnået level forsvinder aldrig igen -
+    undtagen "live"-achievements, der følger en værdi brugeren selv kan ændre (mastery-målet)."""
     extra = {"mastery": mastery, "target": target, "selects": selects}
     out, new = [], []
     for d in ACH_DEFS:
         aid, cat, name, icon, desc, tiers, measure = d[:7]
-        lower = len(d) > 7 and d[7]
+        opts = d[7] if len(d) > 7 else {}
+        lower, live = opts.get("lower", False), opts.get("live", False)
         value, when = measure(games, extra)
         reached = (lambda t: value is not None and value <= t) if lower else (lambda t: value >= t)
+        if live:
+            stored.pop(aid, None)                 # ryd evt. gamle permanente levels
+            level = sum(1 for t in tiers if reached(t))
+            nxt = tiers[level] if level < len(tiers) else None
+            out.append({"id": aid, "category": cat, "name": name, "icon": icon, "level": level,
+                        "maxLevel": len(tiers), "tiers": tiers, "lower": False, "live": True, "value": value,
+                        "next": nxt, "description": desc.replace("{n}", _fmt_n(nxt if nxt is not None else tiers[-1])),
+                        "dates": {}, "gameId": None})
+            continue
         levels = stored.setdefault(aid, {})
         top_game = None
         for i, t in enumerate(tiers, 1):
