@@ -123,8 +123,12 @@ class Backend:
         if silent and saved.get("unlocked"):
             for aid, lv in stats.migrate_legacy(saved["unlocked"]).items():
                 levels.setdefault(aid, {}).update(lv)
+        seen_before = set(levels)                # achievements appen har regnet på før
         self.achievements, new = stats.update_achievements(
             self.all_matches(), mastery, core.TARGET_LEVEL, selects, levels, int(time.time() * 1000))
+        # Helt nye achievements (fx efter en opdatering) låses op i stilhed første gang, så
+        # man ikke får en notifikation for alt det, man allerede har nået.
+        new = [(aid, lvl) for aid, lvl in new if aid in seen_before]
         data = {"format": 2, "levels": levels}
         if path:
             if data != saved:

@@ -305,28 +305,51 @@ ACH_DEFS = [
     # ---- Kamp
     ("killer", "Kamp", "First Blood", "blade", "Få {n} kills i alt.", [1, 100, 500, 1000, 2500, 5000],
      lambda g, x: _cumulative(g, lambda m: m["k"])),
-    ("assists", "Kamp", "Holdspiller", "laurel", "Få {n} assists i alt.", [100, 500, 1000, 2500, 5000, 10000],
-     lambda g, x: _cumulative(g, lambda m: m["a"])),
     ("kill_frenzy", "Kamp", "Blodrus", "flame", "Få {n} kills i én kamp.", [10, 15, 20, 25, 30, 40],
      lambda g, x: _peak(g, lambda m: m["k"])),
-    ("assist_frenzy", "Kamp", "Altid med", "cards", "Få {n} assists i én kamp.", [20, 30, 40, 50, 60],
-     lambda g, x: _peak(g, lambda m: m["a"])),
     ("big_kda", "Kamp", "Mesterklasse", "crown", "Få en KDA på {n} i én kamp.", [5, 8, 12, 16, 20, 30],
      lambda g, x: _peak(g, kda)),
     ("deathless", "Kamp", "Udødelig", "phoenix", "Vind {n} kampe uden at dø.", [1, 3, 5, 10, 25],
      lambda g, x: _no_death_wins(g)),
+    ("spree", "Kamp", "Uhyre", "flame", "Få en killing spree på {n} i én kamp.", [5, 8, 10, 15, 20],
+     lambda g, x: _peak(g, lambda m: m.get("spree", 0))),
 
     # ---- Skade og overlevelse
     ("damage_dealer", "Skade", "Damage Dealer", "burst", "Lav {n} skade til champions i én kamp.",
      [40000, 60000, 80000, 100000, 125000, 150000], lambda g, x: _peak(g, lambda m: m["dmg"])),
     ("damage_total", "Skade", "Ødelægger", "flame", "Lav {n} skade til champions i alt.",
      [1000000, 5000000, 10000000, 25000000, 50000000], lambda g, x: _cumulative(g, lambda m: m["dmg"])),
-    ("tank", "Skade", "Kødskjold", "target", "Tag {n} skade i én kamp.", [40000, 60000, 80000, 100000, 125000],
-     lambda g, x: _peak(g, lambda m: m["taken"])),
-    ("healer", "Skade", "Livgiver", "gem", "Heal {n} i én kamp.", [15000, 25000, 40000, 60000, 80000],
-     lambda g, x: _peak(g, lambda m: m["heal"])),
     ("gold", "Skade", "Guldfeber", "stars", "Tjen {n} guld i én kamp.", [15000, 20000, 25000, 30000, 35000],
      lambda g, x: _peak(g, lambda m: m["gold"])),
+
+    # ---- Support (heal inkluderer heal på dig selv; heal/skjold på holdkammerater giver
+    # klienten ikke, så det er ikke med)
+    ("healer", "Support", "Livgiver", "gem", "Heal {n} i én kamp (inkl. dig selv).", [15000, 25000, 40000, 60000, 80000],
+     lambda g, x: _peak(g, lambda m: m["heal"])),
+    ("heal_total", "Support", "Helbreder", "gem", "Heal {n} i alt.", [100000, 500000, 1000000, 2500000, 5000000],
+     lambda g, x: _cumulative(g, lambda m: m["heal"])),
+    ("whole_team", "Support", "Hele holdet", "laurel", "Heal 5 eller flere spillere i {n} kampe.", [1, 10, 25, 50, 100],
+     lambda g, x: _cumulative(g, lambda m: 1 if m.get("healed", 0) >= 5 else 0)),
+    ("assists", "Support", "Holdspiller", "laurel", "Få {n} assists i alt.", [100, 500, 1000, 2500, 5000, 10000],
+     lambda g, x: _cumulative(g, lambda m: m["a"])),
+    ("assist_frenzy", "Support", "Altid med", "cards", "Få {n} assists i én kamp.", [20, 30, 40, 50, 60],
+     lambda g, x: _peak(g, lambda m: m["a"])),
+    ("cc_game", "Support", "Kontrolfreak", "target", "Få en CC-score på {n} i én kamp.", [40, 80, 120, 160, 200, 250],
+     lambda g, x: _peak(g, lambda m: m.get("cc", 0))),
+    ("cc_total", "Support", "Fangevogter", "target", "Få en CC-score på {n} i alt.", [500, 2500, 5000, 10000, 25000],
+     lambda g, x: _cumulative(g, lambda m: m.get("cc", 0))),
+
+    # ---- Tank
+    ("tank", "Tank", "Kødskjold", "target", "Tag {n} skade i én kamp.", [40000, 60000, 80000, 100000, 125000],
+     lambda g, x: _peak(g, lambda m: m["taken"])),
+    ("taken_total", "Tank", "Stålvæg", "bridge", "Tag {n} skade i alt.", [500000, 2500000, 5000000, 10000000, 25000000],
+     lambda g, x: _cumulative(g, lambda m: m["taken"])),
+    ("mitigated", "Tank", "Uigennemtrængelig", "phoenix", "Afbød {n} skade i én kamp.", [50000, 75000, 100000, 150000, 200000],
+     lambda g, x: _peak(g, lambda m: m.get("mit", 0))),
+    ("mitigated_total", "Tank", "Bolværk", "bridge2", "Afbød {n} skade i alt.", [500000, 2500000, 5000000, 10000000, 25000000],
+     lambda g, x: _cumulative(g, lambda m: m.get("mit", 0))),
+    ("frontline_win", "Tank", "Frontlinjen", "crown", "Vind {n} kampe, hvor du tog over 60.000 skade.", [1, 10, 25, 50, 100],
+     lambda g, x: _cumulative(g, lambda m: 1 if m["win"] and m["taken"] >= 60000 else 0)),
 
     # ---- Sejre
     ("unstoppable", "Sejre", "Unstoppable", "flame", "Vind {n} kampe i træk.", [3, 5, 7, 10, 15, 20],
@@ -414,7 +437,7 @@ def update_achievements(games, mastery, target, selects, stored, now_ms):
             nxt = tiers[level] if level < len(tiers) else None
             out.append({"id": aid, "category": cat, "name": name, "icon": icon, "level": level,
                         "maxLevel": len(tiers), "tiers": tiers, "lower": False, "live": True, "value": value,
-                        "next": nxt, "description": desc.replace("{n}", _fmt_n(nxt if nxt is not None else tiers[-1])),
+                        "next": nxt, "description": _describe(desc, nxt if nxt is not None else tiers[-1]),
                         "dates": {}, "gameId": None})
             continue
         levels = stored.setdefault(aid, {})
@@ -433,11 +456,24 @@ def update_achievements(games, mastery, target, selects, stored, now_ms):
         out.append({
             "id": aid, "category": cat, "name": name, "icon": icon,
             "level": level, "maxLevel": len(tiers), "tiers": tiers, "lower": bool(lower),
-            "value": value, "next": nxt, "description": desc.replace("{n}", _fmt_n(nxt if nxt is not None else tiers[-1])),
+            "value": value, "next": nxt, "description": _describe(desc, nxt if nxt is not None else tiers[-1]),
             "dates": {k: v for k, v in sorted(levels.items(), key=lambda kv: int(kv[0]))},
             "gameId": top_game.get("id") if isinstance(top_game, dict) and "champ" in top_game else None,
         })
     return out, new
+
+
+SINGULAR = {"kampe": "kamp", "champions": "champion", "pentakills": "pentakill", "quadra kills": "quadra kill",
+            "triple kills": "triple kill", "double kills": "double kill", "kills": "kill", "assists": "assist",
+            "rerolls": "reroll", "skins": "skin", "timer": "time", "minutter": "minut"}
+
+
+def _describe(desc, n):
+    """Indsætter tallet i beskrivelsen - i ental, når det er 1 ("Vind 1 kamp")."""
+    if n == 1:
+        for plural, single in SINGULAR.items():
+            desc = desc.replace("{n} " + plural, "{n} " + single)
+    return desc.replace("{n}", _fmt_n(n))
 
 
 def _fmt_n(n):
@@ -446,5 +482,5 @@ def _fmt_n(n):
     n = int(n)
     if n >= 1000000:
         v = n / 1000000
-        return f"{v:g} mio."
+        return f"{v:g} mio.".replace(".", ",", 1) if not v.is_integer() else f"{v:g} mio."
     return f"{n:,}".replace(",", ".")

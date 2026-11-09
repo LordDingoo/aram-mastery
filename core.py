@@ -17,7 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -294,7 +294,17 @@ def trim_match(g):
         "items": [s.get(f"item{i}", 0) for i in range(7)],
         "double": s.get("doubleKills", 0), "triple": s.get("tripleKills", 0),
         "quadra": s.get("quadraKills", 0), "penta": s.get("pentaKills", 0),
+        **support_tank_stats(s),
     }
+
+
+def support_tank_stats(s):
+    """Support- og tank-tal (tilføjet i 2.2.0; ældre gemte kampe har dem ikke).
+    mit = skade afbødet, cc = CC-score (timeCCingOthers), ccTime = samlet CC-tid på fjender,
+    healed = antal spillere man har healet (inkl. sig selv), spree = største killing spree."""
+    return {"mit": s.get("damageSelfMitigated", 0), "cc": s.get("timeCCingOthers", 0),
+            "ccTime": s.get("totalTimeCrowdControlDealt", 0), "healed": s.get("totalUnitsHealed", 0),
+            "spree": s.get("largestKillingSpree", 0)}
 
 
 def http_get(url):
@@ -525,7 +535,16 @@ class LiveSource:
         new = {}
         for g in games:
             gid = str(g.get("gameId"))
-            if gid in self.matches or g.get("gameMode") not in ARAM_MODES:
+            if g.get("gameMode") not in ARAM_MODES:
+                continue
+            if gid in self.matches:
+                # Kampe gemt før 2.2.0 mangler support/tank-tal: fyld dem ind, mens klienten
+                # stadig har kampen (kun de seneste ~20). Resten af kampen røres ikke.
+                if "mit" not in self.matches[gid]:
+                    try:
+                        new[gid] = dict(self.matches[gid], **support_tank_stats(g["participants"][0]["stats"]))
+                    except (KeyError, IndexError, TypeError):
+                        pass
                 continue
             try:
                 new[gid] = trim_match(g)
@@ -972,7 +991,9 @@ class DemoSource(LiveSource):
                 "heal": rnd.randint(2000, 20000), "gold": rnd.randint(9000, 20000),
                 "lvl": rnd.randint(14, 18), "items": rnd.sample(items, 6) + [0],
                 "double": rnd.randint(0, 3), "triple": rnd.randint(0, 1),
-                "quadra": int(rnd.random() < 0.08), "penta": int(rnd.random() < 0.02)}
+                "quadra": int(rnd.random() < 0.08), "penta": int(rnd.random() < 0.02),
+                "mit": rnd.randint(15000, 110000), "cc": rnd.randint(5, 160), "ccTime": rnd.randint(30, 900),
+                "healed": rnd.choice([1, 1, 2, 3, 5]), "spree": rnd.randint(0, 12)}
         # Skins på 3 af 4 kampe, så bannerne kan ses (resten bruger standard-skin).
         self.skins = {str(m["id"]): m["champ"] * 1000 + rnd.choice([0, 1, 1, 2, 3])
                       for m in self.matches.values() if m["id"] % 4}
