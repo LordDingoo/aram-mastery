@@ -229,7 +229,9 @@ class Backend:
         seen = getattr(self, "demo_seen", None) if demo else core.load_json(path)
         current = {str(cid): m.get("championLevel", 0) for cid, m in src.mastery.items()}
         if seen:
-            ups = [(int(c), seen.get(c, 0), lv) for c, lv in current.items() if lv > seen.get(c, 0) and c in seen]
+            # En champion man aldrig har spillet står slet ikke på klientens mastery-liste, og
+            # dermed heller ikke i "seen" - den tæller som level 0, så 0 -> 1 også fejres.
+            ups = [(int(c), seen.get(c, 0), lv) for c, lv in current.items() if lv > seen.get(c, 0)]
             for cid, before, after in ups:
                 self.celebrations.append({
                     "id": f"{cid}-{after}-{int(time.time())}", "champ": cid, "from": before, "level": after,

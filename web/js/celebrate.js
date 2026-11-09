@@ -36,7 +36,8 @@ function showCelebration(c) {
       <div class="cel-level">Level ${c.level}</div>
       <h2 class="cel-name"></h2>
       <div class="cel-sub">${c.reachedTarget ? `Du har nået dit mål på mastery ${c.target} med championen`
-        : c.from ? `Fra level ${c.from}${toTarget ? ` · ${toTarget} level til dit mål` : ""}` : ""}</div>
+        : c.from ? `Fra level ${c.from}${toTarget ? ` · ${toTarget} level til dit mål` : ""}`
+        : `Din første mastery med championen${toTarget ? ` · ${toTarget} level til dit mål` : ""}`}</div>
       <button class="cel-btn">Fortsæt</button>
     </div>`;
   $(".cel-name", el).textContent = name;
