@@ -85,6 +85,18 @@ def main():
     print(f"Færdig: {folder} ({size / 1048576:.1f} MB)")
     print(f"        {zpath} ({os.path.getsize(zpath) / 1048576:.1f} MB)")
 
+    # Installer (én fil at dele) med Inno Setup, hvis det er installeret
+    iscc = next((p for p in (os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"),
+                             os.path.expandvars(r"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"),
+                             os.path.expandvars(r"%ProgramFiles%\Inno Setup 6\ISCC.exe")) if os.path.isfile(p)), None)
+    if not iscc:
+        print("Inno Setup ikke fundet - ingen installer (winget install JRSoftware.InnoSetup)")
+        return
+    subprocess.run([iscc, "/Q", f"/DAppVersion={ver}", f"/DSourceDir={folder}", f"/DOutputDir={ROOT}",
+                    os.path.join(ROOT, "installer.iss")], check=True, cwd=ROOT)
+    setup = os.path.join(ROOT, f"{NAME} Setup {ver}.exe")
+    print(f"        {setup} ({os.path.getsize(setup) / 1048576:.1f} MB)  <- del denne")
+
 
 if __name__ == "__main__":
     main()

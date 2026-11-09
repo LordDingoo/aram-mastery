@@ -50,9 +50,11 @@
 
 ## Download
 
-1. Hent den nyeste **`ARAM Mastery X.Y.Z.zip`** under **[Releases](../../releases)**.
-2. Højreklik på zip-filen, vælg **Udpak alle**, og åbn mappen.
-3. Start **`ARAM Mastery.exe`**. Lad den blive i mappen sammen med `_internal`, som den skal bruge.
+Hent **`ARAM Mastery Setup X.Y.Z.exe`** under **[Releases](../../releases)** og kør den. Appen installeres for din bruger (uden administrator), ligger i Startmenuen og kan afinstalleres under *Indstillinger → Apps*.
+
+**Opdatering:** kør bare den nye Setup-fil. Den erstatter den gamle version, så der kun er én installation, og dine kampe, achievements og indstillinger bliver liggende.
+
+Vil du hellere undgå at installere, kan du hente zip-filen, udpakke den og starte `ARAM Mastery.exe` i mappen.
 
 **Krav**
 - Windows 10 eller 11. Appen bruger Edge WebView2, som følger med Windows.
@@ -90,7 +92,7 @@ python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 python build.py
 ```
 
-Laver mappen `ARAM Mastery X.Y.Z` med `ARAM Mastery.exe` og zip-filen til udgivelse. Appen bygges som mappe og ikke som én selvudpakkende exe, fordi antivirus ofte fejlagtigt markerer den slags.
+Laver mappen `ARAM Mastery X.Y.Z`, zip-filen og, hvis [Inno Setup](https://jrsoftware.org/isinfo.php) er installeret (`winget install JRSoftware.InnoSetup`), installeren `ARAM Mastery Setup X.Y.Z.exe` ud fra `installer.iss`. Appen bygges som mappe og ikke som én selvudpakkende exe, fordi antivirus ofte fejlagtigt markerer den slags.
 
 Versionsnummeret står i `VERSION` i `core.py`.
 
