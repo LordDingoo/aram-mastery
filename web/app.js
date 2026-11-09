@@ -340,10 +340,18 @@ function moveTooltip(e) {
 }
 function hideTooltip() { tip.classList.remove("show"); }
 
+// "kræver 1 mastery-mærke" - point alene er ikke nok til de fleste levels fra level 4
+function markText(c, long = false) {
+  if (!c || !c.marks) return "";
+  const n = c.marks === 1 ? "1 mastery-mærke" : `${c.marks} mastery-mærker`;
+  return long ? `Kræver også ${n} (S- eller bedre i en kamp) for level ${c.level + 1}` : ` · kræver ${n}`;
+}
+
 function champTip(id, badges) {
   const c = champ(id);
   let rows = `Mastery level ${c.level} · ${fmt(c.points)} point`;
   if (c.owned && c.until > 0) rows += `<br>${fmt(c.until)} point til level ${c.level + 1}`;
+  if (c.owned && c.marks) rows += `<br><span style="color:var(--gold-hi)">${markText(c, true)}</span>`;
   if (!c.owned) rows += "<br>Ikke ejet";
   const rec = badges ? `<div class="tt-row" style="margin-top:4px;color:var(--gold-hi)">★ ${esc(badges)}</div>` : "";
   return `<b>${esc(c.name)}</b><div class="tt-row">${rows}</div>${rec}<div class="tt-row" style="margin-top:4px;color:var(--gold)">Klik for statistik og match history</div>`;

@@ -346,7 +346,9 @@ class Backend:
         for cid in ids:
             name, level, points, owned, until = self.source.info(cid)
             champs[cid] = {"id": cid, "name": name, "level": level, "points": points,
-                           "owned": owned, "until": until}
+                           "owned": owned, "until": until,
+                           # Riots nye system: mange levels kræver også mastery-mærker (S- eller bedre)
+                           "marks": self.source.mastery.get(cid, {}).get("markRequiredForNextLevel", 0)}
         return {
             "status": st.get("status", ""),
             "connected": "overview" in st,

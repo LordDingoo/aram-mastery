@@ -17,7 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -407,14 +407,16 @@ class LiveSource:
         try:
             n = self.lcu.get("/lol-champion-mastery/v1/notifications")
             updates.append((n, n.get("championLevel"), n.get("championPointsBeforeGame"),
-                            n.get("championPointsGained"), n.get("championLevelUp"),
+                            n.get("championPointsGained"),
+                            # level-up via mastery-mærke kan stå i levelUpList i stedet for flaget
+                            n.get("championLevelUp") or bool(n.get("levelUpList")),
                             n.get("championPointsUntilNextLevelAfterGame")))
         except Exception:
             pass
         try:   # findes kun mens end-of-game-skærmen er der
             u = self.lcu.get("/lol-end-of-game/v1/champion-mastery-updates")
             updates.append((u, u.get("level"), u.get("pointsBeforeGame"), u.get("pointsGained"),
-                            u.get("hasLeveledUp"), u.get("pointsUntilNextLevelAfterGame")))
+                            u.get("hasLeveledUp") or bool(u.get("levelUpList")), u.get("pointsUntilNextLevelAfterGame")))
         except Exception:
             pass
         changed = False

@@ -114,22 +114,42 @@ async function loadLiveContext(cid) {
 
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+// Banneret tegnes kun én gang pr. kamp (ellers starter dets zoom-animation forfra hvert
+// sekund). Derefter opdateres kun uret, dine tal og felterne under banneret.
+let igFor = null;
+
 function renderInGame(fresh) {
   const L = S.live, me = myLivePlayer(), cid = myLiveChamp();
   if (cid && liveCtx.champ !== cid) loadLiveContext(cid);
-  const key = JSON.stringify([L, S.build, liveCtx.records != null]);
-  if (!fresh && key === gridKey) return;
+  const heroKey = `${cid}:${S.currentSkin || ""}`;
+  if (fresh || igFor !== heroKey || !$("#ig-hero")) {
+    igFor = heroKey;
+    view.innerHTML = `${cid ? ingameHero(cid) : ""}<div id="ig-body"></div>`;
+    gridKey = "";
+  }
+  // Uret og dine tal: kun tekst, ingen ny tegning
+  if ($("#ig-clock-t")) {
+    $("#ig-clock-t").textContent = L ? clock(L.time) : "–:––";
+    $("#ig-mode").textContent = L && L.mode === "KIWI" ? "ARAM: Mayhem" : "ARAM";
+    $("#ig-me").innerHTML = me ? `
+      <div><small>K / D / A</small><b>${me.k} / ${me.d} / ${me.a}</b></div>
+      <div><small>Level</small><b>${me.level}</b></div>
+      <div><small>CS</small><b>${me.cs}</b></div>
+      <div><small>Guld</small><b>${fmt(L.gold)}</b></div>` : "";
+    $("#ig-me").hidden = !me;
+  }
+  const key = JSON.stringify([L && { ...L, time: 0, gold: 0 }, S.build, liveCtx.records != null]);
+  if (key === gridKey) return;
   gridKey = key;
+  const body = $("#ig-body");
   if (!L) {
     // Loading screen: spillet svarer endnu ikke på live-API'et
-    view.innerHTML = `${cid ? ingameHero(cid, null) : ""}
-      <section class="glass empty-card"><h3>Loading screen</h3><p>Live-tallene dukker op, så snart kampen er i gang.</p></section>
+    body.innerHTML = `<section class="glass empty-card"><h3>Loading screen</h3><p>Live-tallene dukker op, så snart kampen er i gang.</p></section>
       ${buildCardHTML(null)}`;
     return;
   }
   const order = L.players.filter(p => me && p.team === me.team), chaos = L.players.filter(p => !me || p.team !== me.team);
-  view.innerHTML = `
-    ${ingameHero(cid, me)}
+  body.innerHTML = `
     ${recordHuntHTML(me)}
     ${buildCardHTML(me)}
     <div class="sb">
@@ -139,20 +159,14 @@ function renderInGame(fresh) {
     ${killFeedHTML(L.events)}`;
 }
 
-function ingameHero(cid, me) {
+function ingameHero(cid) {
   const c = champ(cid) || { name: champName(cid), level: 0, points: 0, until: 0 };
-  const L = S.live;
-  return `<div class="hero ig-hero"><div class="art" style="background-image:url('${splash(cid, S.currentSkin || favSkin(cid))}')"></div>
-    <div class="ig-clock">${L ? clock(L.time) : "–:––"}<small>${esc(L && L.mode === "KIWI" ? "ARAM: Mayhem" : "ARAM")}</small></div>
+  return `<div class="hero ig-hero" id="ig-hero"><div class="art" style="background-image:url('${splash(cid, S.currentSkin || favSkin(cid))}')"></div>
+    <div class="ig-clock"><span id="ig-clock-t">–:––</span><small id="ig-mode">ARAM</small></div>
     <div class="hero-info"><img src="${icon(cid)}" alt="">
       <div><h2>${esc(c.name)}</h2>
-        <div class="sub">Mastery ${c.level}${c.until > 0 ? ` · ${fmt(c.until)} point til level ${c.level + 1}` : ""}</div></div></div>
-    ${me ? `<div class="ig-me">
-      <div><small>K / D / A</small><b>${me.k} / ${me.d} / ${me.a}</b></div>
-      <div><small>Level</small><b>${me.level}</b></div>
-      <div><small>CS</small><b>${me.cs}</b></div>
-      <div><small>Guld</small><b>${fmt(L.gold)}</b></div>
-    </div>` : ""}
+        <div class="sub">Mastery ${c.level}${c.until > 0 ? ` · ${fmt(c.until)} point til level ${c.level + 1}` : ""}${markText(c)}</div></div></div>
+    <div class="ig-me" id="ig-me" hidden></div>
   </div>`;
 }
 

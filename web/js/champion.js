@@ -22,6 +22,7 @@ function drawChampion(id) {
   const fav = d ? d.favorite : favSkin(id);
   let sub = `Mastery level ${c.level} · ${fmt(c.points)} point`;
   if (c.owned && c.until > 0) sub += ` · ${fmt(c.until)} til level ${c.level + 1}`;
+  if (c.owned) sub += markText(c);
   if (!c.owned) sub += " · ikke ejet";
   const names = S.overview.map(x => champName(x)).sort((a, b) => a.localeCompare(b, "da"));
   view.innerHTML = `

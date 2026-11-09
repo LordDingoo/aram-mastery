@@ -81,7 +81,7 @@ python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ### Byg exe-filen
 
 ```bash
-pyinstaller --onefile --noconsole --name "ARAM Mastery 2.4.1" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
+pyinstaller --onefile --noconsole --name "ARAM Mastery 2.4.2" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
 ```
 
 Versionsnummeret står i `VERSION` i `core.py`.
