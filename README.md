@@ -23,7 +23,7 @@
 - **Udvikling:** grafer over winrate over tid, KDA og skade pr. kamp, plus dine seneste sejre og tab
 - **Kampe:** alle gemte kampe med championen, med banner i det skin du brugte
 
-**Achievements.** 15 ARAM-achievements, der låses op automatisk ud fra dine kampe og dit mastery, fx Pentakill, Unstoppable (10 sejre i træk), Jack of All Trades og 100/500/1.000 kampe. Du ser fremgangen mod de låste, og datoen for de oplåste.
+**Achievements med levels.** 33 ARAM-achievements med op til 6 levels hver (Bronze, Sølv, Guld, Platin, Diamant og Mester), i alt 179 levels. Fx Pentakill: 1, 5, 10, 25 og 50 pentakills. De låses op automatisk ud fra dine kampe, dit mastery og champ select. Hvert level får sin egen dato, og du ser altid fremgangen mod det næste.
 
 **Match History.** Alle gemte ARAM-kampe med filter for sejr/tab og champion. Klik på en kamp for at se begge hold med alle 10 spillere, K/D/A, skade og items, og hvad der skete i champ select (rerolls og bænk).
 
@@ -75,7 +75,7 @@ python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ### Byg exe-filen
 
 ```bash
-pyinstaller --onefile --noconsole --name "ARAM Mastery 2.0.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
+pyinstaller --onefile --noconsole --name "ARAM Mastery 2.1.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
 ```
 
 Versionsnummeret står i `VERSION` i `core.py`.

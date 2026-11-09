@@ -382,7 +382,8 @@ function showToasts() {
     seen.add(key);
     const el = document.createElement("div");
     el.className = "toast";
-    el.innerHTML = `<span class="toast-icon">${achIcon(t.icon)}</span><div><small>Achievement låst op</small><b></b></div>`;
+    el.innerHTML = `<span class="toast-icon${t.level ? ` t${t.level}` : ""}">${achIcon(t.icon)}</span><div><small></small><b></b></div>`;
+    $("small", el).textContent = t.level ? `Level ${t.level} · ${t.tier}` : "Achievement låst op";
     $("b", el).textContent = t.name;
     el.addEventListener("click", () => { el.remove(); setTab("achievements"); });
     box.appendChild(el);

@@ -104,31 +104,42 @@ class Backend:
         """Regner achievements ud igen, når kampe, mastery eller mål har ændret sig."""
         if not self.source.champs:
             return
-        levels = self.mastery_levels()
-        key = (getattr(self.source, "matches_rev", 0), core.TARGET_LEVEL, tuple(sorted(levels.items())))
+        mastery = {cid: self.source.info(cid)[1:3] for cid in self.source.champs}   # (level, point)
+        try:
+            selects = sorted(self.source.champ_selects().values(), key=lambda r: r.get("time", 0))
+        except Exception:
+            selects = []
+        key = (getattr(self.source, "matches_rev", 0), core.TARGET_LEVEL, len(selects),
+               tuple(sorted(mastery.items())))
         if key == self.ach_key:
             return
         self.ach_key = key
         path = self.ach_path()
-        if path:
-            saved = core.load_json(path)
-        else:
-            saved = getattr(self, "demo_ach", {})
-        first_run = not saved.get("initialized")
-        unlocked = dict(saved.get("unlocked", {}))
+        saved = core.load_json(path) if path else getattr(self, "demo_ach", {})
+        # Format 2 (levels). Fra det gamle format flyttes oplåsningerne over, og de nye
+        # levels låses op i stilhed, så man ikke får en bunke notifikationer på én gang.
+        silent = saved.get("format") != 2
+        levels = {k: dict(v) for k, v in saved.get("levels", {}).items()}
+        if silent and saved.get("unlocked"):
+            for aid, lv in stats.migrate_legacy(saved["unlocked"]).items():
+                levels.setdefault(aid, {}).update(lv)
         self.achievements, new = stats.update_achievements(
-            self.all_matches(), levels, core.TARGET_LEVEL, unlocked, int(time.time() * 1000))
-        data = {"initialized": True, "unlocked": unlocked}
+            self.all_matches(), mastery, core.TARGET_LEVEL, selects, levels, int(time.time() * 1000))
+        data = {"format": 2, "levels": levels}
         if path:
             if data != saved:
                 core.save_json(path, data)
         else:
             self.demo_ach = data
-        # Første gang appen ser achievements: lås dem op i stilhed (ingen bunke notifikationer).
-        if new and not first_run:
+        if new and not silent:
             by_id = {a["id"]: a for a in self.achievements}
-            for aid in new:
-                self.toasts.append({"id": aid, "name": by_id[aid]["name"], "icon": by_id[aid]["icon"],
+            top = {}
+            for aid, lvl in new:                  # flere levels på én gang: vis kun det højeste
+                top[aid] = max(lvl, top.get(aid, 0))
+            for aid, lvl in top.items():
+                a = by_id[aid]
+                self.toasts.append({"id": f"{aid}-{lvl}", "name": a["name"], "icon": a["icon"], "level": lvl,
+                                    "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1],
                                     "ts": int(time.time() * 1000)})
             self.toasts = self.toasts[-5:]
 
@@ -233,7 +244,9 @@ class Backend:
             "favorites": self.favorites(),
             "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,
             "toasts": self.toasts,
-            "achievementCount": [sum(1 for a in self.achievements if a["unlocked"]), len(self.achievements)],
+            # [opnåede levels, levels i alt]
+            "achievementCount": [sum(a["level"] for a in self.achievements),
+                                 sum(a["maxLevel"] for a in self.achievements)],
             "settings": self.public_settings(),
             "version": core.VERSION,
             "dataDir": core.DATA_DIR,

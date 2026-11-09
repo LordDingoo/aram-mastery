@@ -162,9 +162,35 @@ def reroll_stats(selects):
 
 # ---------------------------------------------------------------- achievements
 #
-# Hvert achievement har en progress-funktion, der returnerer (nuværende, mål) og - for
-# kamp-baserede - den kamp, der låste det op (så datoen er kampens dato). Mastery-
-# baserede achievements får datoen, hvor appen første gang så dem opfyldt.
+# Achievements med levels: hvert achievement har en række tærskler (fx 1, 5, 10, 25, 50
+# pentakills), og man stiger et level for hver tærskel. Level 1-6 hedder Bronze, Sølv,
+# Guld, Platin, Diamant og Mester.
+#
+# Hver "måling" giver (værdi, when), hvor when(t) er den kamp (eller champ select), der
+# fik værdien over tærsklen t - så hvert level får den rigtige dato. Mastery-baserede
+# målinger har ingen kamp; de får datoen, hvor appen første gang så dem opfyldt.
+
+TIERS = ["Bronze", "Sølv", "Guld", "Platin", "Diamant", "Mester"]
+
+
+def _cumulative(games, f):
+    rows = chrono(games)
+    total = sum(f(m) for m in rows)
+
+    def when(t):
+        run = 0
+        for m in rows:
+            run += f(m)
+            if run >= t:
+                return m
+        return None
+    return total, when
+
+
+def _peak(games, f):
+    value = max((f(m) for m in games), default=0)
+    return value, lambda t: _first_game_where(games, lambda m: f(m) >= t)
+
 
 def _first_game_where(games, pred):
     for m in chrono(games):
@@ -173,118 +199,237 @@ def _first_game_where(games, pred):
     return None
 
 
-def _nth_game(games, n, pred=lambda m: True):
-    count = 0
-    for m in chrono(games):
-        if pred(m):
-            count += 1
-            if count == n:
+def _win_streak(games):
+    def when(t):
+        run = 0
+        for m in chrono(games):
+            run = run + 1 if m["win"] else 0
+            if run >= t:
                 return m
-    return None
+        return None
+    return streaks(games)["longestWin"], when
 
 
-def _streak_game(games, length, win=True):
-    run = 0
-    for m in chrono(games):
-        run = run + 1 if m["win"] == win else 0
-        if run >= length:
-            return m
-    return None
-
-
-def _comeback_game(games, losses=5):
-    run = 0
-    for m in chrono(games):
-        if m["win"] and run >= losses:
-            return m
-        run = 0 if m["win"] else run + 1
-    return None
-
-
-def _distinct_champ_game(games, n):
-    seen = set()
-    for m in chrono(games):
-        seen.add(m["champ"])
-        if len(seen) >= n:
-            return m
-    return None
-
-
-def _specialist(games, n):
-    counts = {}
-    for m in chrono(games):
-        counts[m["champ"]] = counts.get(m["champ"], 0) + 1
-        if counts[m["champ"]] >= n:
-            return m, n
-    return None, max(counts.values(), default=0)
-
-
-ACHIEVEMENTS = [
-    # id, kategori, navn, beskrivelse, ikon
-    ("first_blood", "Gameplay", "First Blood", "Få dit første kill i en ARAM-kamp.", "blade"),
-    ("pentakill", "Gameplay", "Pentakill", "Få en pentakill.", "penta"),
-    ("unstoppable", "Gameplay", "Unstoppable", "Vind 10 kampe i træk.", "flame"),
-    ("comeback", "Gameplay", "Comeback", "Vind en kamp lige efter 5 tab i træk.", "phoenix"),
-    ("damage_dealer", "Gameplay", "Damage Dealer", "Lav 100.000 skade til champions i én kamp.", "burst"),
-    ("jack", "Champions", "Jack of All Trades", "Spil 25 forskellige champions i ARAM.", "cards"),
-    ("collector", "Champions", "Collector", "Nå mastery level 10 på 25 champions.", "gem"),
-    ("specialist", "Champions", "Specialist", "Spil 100 ARAM-kampe med én champion.", "target"),
-    ("champion_master", "Champions", "Champion Master", "Nå dit mastery-mål med en champion.", "crown"),
-    ("games_100", "Progression", "100 kampe", "Spil 100 ARAM-kampe.", "bridge"),
-    ("games_500", "Progression", "500 kampe", "Spil 500 ARAM-kampe.", "bridge2"),
-    ("games_1000", "Progression", "1.000 kampe", "Spil 1.000 ARAM-kampe.", "bridge3"),
-    ("wins_50", "Progression", "50 sejre", "Vind 50 ARAM-kampe.", "laurel"),
-    ("wins_100", "Progression", "100 sejre", "Vind 100 ARAM-kampe.", "laurel2"),
-    ("target_10", "Progression", "Ti på toppen", "Nå dit mastery-mål med 10 forskellige champions.", "stars"),
-]
-
-
-def achievement_progress(games, mastery_levels, target):
-    """{id: (nuværende, mål, kamp-der-låste-op-eller-None)}.
-    mastery_levels: {champ: level} for alle champions."""
-    wins = sum(1 for m in games if m["win"])
-    at10 = sum(1 for lv in mastery_levels.values() if lv >= 10)
-    at_target = sum(1 for lv in mastery_levels.values() if lv >= target)
-    spec_game, spec_best = _specialist(games, 100)
-    best_dmg = max((m["dmg"] for m in games), default=0)
-    longest = streaks(games)["longestWin"]
-    longest_loss_before_win = 0
-    run = 0
+def _comeback(games):
+    """Længste tabsrække der blev brudt af en sejr."""
+    best, run = 0, 0
     for m in chrono(games):
         if m["win"]:
-            longest_loss_before_win = max(longest_loss_before_win, run)
+            best = max(best, run)
         run = 0 if m["win"] else run + 1
-    return {
-        "first_blood": (min(1, sum(m["k"] for m in games)), 1, _first_game_where(games, lambda m: m["k"] > 0)),
-        "pentakill": (min(1, sum(m["penta"] for m in games)), 1, _first_game_where(games, lambda m: m["penta"] > 0)),
-        "unstoppable": (min(longest, 10), 10, _streak_game(games, 10)),
-        "comeback": (min(longest_loss_before_win, 5), 5, _comeback_game(games)),
-        "damage_dealer": (min(best_dmg, 100000), 100000, _first_game_where(games, lambda m: m["dmg"] >= 100000)),
-        "jack": (min(len({m["champ"] for m in games}), 25), 25, _distinct_champ_game(games, 25)),
-        "collector": (min(at10, 25), 25, None),
-        "specialist": (min(spec_best, 100), 100, spec_game),
-        "champion_master": (min(at_target, 1), 1, None),
-        "games_100": (min(len(games), 100), 100, _nth_game(games, 100)),
-        "games_500": (min(len(games), 500), 500, _nth_game(games, 500)),
-        "games_1000": (min(len(games), 1000), 1000, _nth_game(games, 1000)),
-        "wins_50": (min(wins, 50), 50, _nth_game(games, 50, lambda m: m["win"])),
-        "wins_100": (min(wins, 100), 100, _nth_game(games, 100, lambda m: m["win"])),
-        "target_10": (min(at_target, 10), 10, None),
-    }
+
+    def when(t):
+        r = 0
+        for m in chrono(games):
+            if m["win"] and r >= t:
+                return m
+            r = 0 if m["win"] else r + 1
+        return None
+    return best, when
 
 
-def update_achievements(games, mastery_levels, target, stored, now_ms):
-    """Regner achievements ud og opdaterer stored ({id: unlock_ms}) med nye oplåsninger.
-    Returnerer (liste til UI, nye id'er). Når et achievement først er låst op, forbliver
-    det låst op - også hvis man fx hæver sit mastery-mål bagefter."""
-    progress = achievement_progress(games, mastery_levels, target)
-    new, out = [], []
-    for aid, cat, name, desc, icon in ACHIEVEMENTS:
-        cur, goal, game = progress[aid]
-        if cur >= goal and aid not in stored:
-            stored[aid] = game["time"] if game else now_ms
-            new.append(aid)
-        out.append({"id": aid, "category": cat, "name": name, "description": desc, "icon": icon,
-                    "progress": cur, "goal": goal, "unlocked": stored.get(aid),
-                    "gameId": game["id"] if game and aid in stored else None})
+def _distinct(games, key):
+    rows = [m for m in chrono(games) if key(m) is not None]
+    value = len({key(m) for m in rows})
+
+    def when(t):
+        seen = set()
+        for m in rows:
+            seen.add(key(m))
+            if len(seen) >= t:
+                return m
+        return None
+    return value, when
+
+
+def _specialist(games):
+    counts = {}
+    for m in games:
+        counts[m["champ"]] = counts.get(m["champ"], 0) + 1
+
+    def when(t):
+        c = {}
+        for m in chrono(games):
+            c[m["champ"]] = c.get(m["champ"], 0) + 1
+            if c[m["champ"]] >= t:
+                return m
+        return None
+    return max(counts.values(), default=0), when
+
+
+def _per_day(games):
+    import time as _t
+    day = lambda m: _t.strftime("%Y-%m-%d", _t.localtime(m["time"] / 1000))
+    counts = {}
+    for m in games:
+        counts[day(m)] = counts.get(day(m), 0) + 1
+
+    def when(t):
+        c = {}
+        for m in chrono(games):
+            c[day(m)] = c.get(day(m), 0) + 1
+            if c[day(m)] >= t:
+                return m
+        return None
+    return max(counts.values(), default=0), when
+
+
+def _fastest_win(games):
+    """Hurtigste sejr i minutter (lavere er bedre)."""
+    wins = [m for m in games if m["win"] and m["dur"]]
+    value = min((m["dur"] / 60 for m in wins), default=None)
+    return value, lambda t: _first_game_where(wins, lambda m: m["dur"] / 60 <= t)
+
+
+def _no_death_wins(games):
+    return _cumulative(games, lambda m: 1 if m["win"] and m["d"] == 0 else 0)
+
+
+def _static(value):
+    return value, lambda t: None
+
+
+# id, kategori, navn, ikon, beskrivelse (med {n}), tærskler, måling, (lavere er bedre?)
+ACH_DEFS = [
+    # ---- Multikills
+    ("pentakill", "Multikills", "Pentakill", "penta", "Få {n} pentakills i alt.", [1, 5, 10, 25, 50],
+     lambda g, x: _cumulative(g, lambda m: m["penta"])),
+    ("quadrakill", "Multikills", "Quadrakill", "burst", "Få {n} quadra kills i alt.", [1, 10, 25, 50, 100],
+     lambda g, x: _cumulative(g, lambda m: m["quadra"])),
+    ("triplekill", "Multikills", "Triple Kill", "blade", "Få {n} triple kills i alt.", [5, 25, 50, 100, 250, 500],
+     lambda g, x: _cumulative(g, lambda m: m["triple"])),
+    ("doublekill", "Multikills", "Double Kill", "blade", "Få {n} double kills i alt.", [10, 50, 100, 250, 500, 1000],
+     lambda g, x: _cumulative(g, lambda m: m["double"])),
+
+    # ---- Kamp
+    ("killer", "Kamp", "First Blood", "blade", "Få {n} kills i alt.", [1, 100, 500, 1000, 2500, 5000],
+     lambda g, x: _cumulative(g, lambda m: m["k"])),
+    ("assists", "Kamp", "Holdspiller", "laurel", "Få {n} assists i alt.", [100, 500, 1000, 2500, 5000, 10000],
+     lambda g, x: _cumulative(g, lambda m: m["a"])),
+    ("kill_frenzy", "Kamp", "Blodrus", "flame", "Få {n} kills i én kamp.", [10, 15, 20, 25, 30, 40],
+     lambda g, x: _peak(g, lambda m: m["k"])),
+    ("assist_frenzy", "Kamp", "Altid med", "cards", "Få {n} assists i én kamp.", [20, 30, 40, 50, 60],
+     lambda g, x: _peak(g, lambda m: m["a"])),
+    ("big_kda", "Kamp", "Mesterklasse", "crown", "Få en KDA på {n} i én kamp.", [5, 8, 12, 16, 20, 30],
+     lambda g, x: _peak(g, kda)),
+    ("deathless", "Kamp", "Udødelig", "phoenix", "Vind {n} kampe uden at dø.", [1, 3, 5, 10, 25],
+     lambda g, x: _no_death_wins(g)),
+
+    # ---- Skade og overlevelse
+    ("damage_dealer", "Skade", "Damage Dealer", "burst", "Lav {n} skade til champions i én kamp.",
+     [40000, 60000, 80000, 100000, 125000, 150000], lambda g, x: _peak(g, lambda m: m["dmg"])),
+    ("damage_total", "Skade", "Ødelægger", "flame", "Lav {n} skade til champions i alt.",
+     [1000000, 5000000, 10000000, 25000000, 50000000], lambda g, x: _cumulative(g, lambda m: m["dmg"])),
+    ("tank", "Skade", "Kødskjold", "target", "Tag {n} skade i én kamp.", [40000, 60000, 80000, 100000, 125000],
+     lambda g, x: _peak(g, lambda m: m["taken"])),
+    ("healer", "Skade", "Livgiver", "gem", "Heal {n} i én kamp.", [15000, 25000, 40000, 60000, 80000],
+     lambda g, x: _peak(g, lambda m: m["heal"])),
+    ("gold", "Skade", "Guldfeber", "stars", "Tjen {n} guld i én kamp.", [15000, 20000, 25000, 30000, 35000],
+     lambda g, x: _peak(g, lambda m: m["gold"])),
+
+    # ---- Sejre
+    ("unstoppable", "Sejre", "Unstoppable", "flame", "Vind {n} kampe i træk.", [3, 5, 7, 10, 15, 20],
+     lambda g, x: _win_streak(g)),
+    ("comeback", "Sejre", "Comeback", "phoenix", "Vind lige efter {n} tab i træk.", [3, 5, 7, 10, 15],
+     lambda g, x: _comeback(g)),
+    ("wins", "Sejre", "Sejrherre", "laurel2", "Vind {n} ARAM-kampe.", [10, 50, 100, 250, 500, 1000],
+     lambda g, x: _cumulative(g, lambda m: 1 if m["win"] else 0)),
+    ("speedrun", "Sejre", "Lynkrig", "burst", "Vind en kamp på under {n} minutter.", [20, 18, 16, 14, 12],
+     lambda g, x: _fastest_win(g), True),
+
+    # ---- Champions
+    ("jack", "Champions", "Jack of All Trades", "cards", "Spil {n} forskellige champions i ARAM.",
+     [10, 25, 50, 100, 150], lambda g, x: _distinct(g, lambda m: m["champ"])),
+    ("specialist", "Champions", "Specialist", "target", "Spil {n} ARAM-kampe med én champion.",
+     [10, 25, 50, 100, 250, 500], lambda g, x: _specialist(g)),
+    ("collector", "Champions", "Collector", "gem", "Nå mastery level 10 på {n} champions.",
+     [1, 5, 10, 25, 50, 100], lambda g, x: _static(sum(1 for lv, _ in x["mastery"].values() if lv >= 10))),
+    ("target", "Champions", "Champion Master", "crown", "Nå dit mastery-mål med {n} champions.",
+     [1, 10, 25, 50, 100, 150], lambda g, x: _static(sum(1 for lv, _ in x["mastery"].values() if lv >= x["target"]))),
+    ("mastery_points", "Champions", "Hengiven", "stars", "Saml {n} mastery-point i alt.",
+     [250000, 1000000, 2500000, 5000000, 10000000], lambda g, x: _static(sum(p for _, p in x["mastery"].values()))),
+    ("skins", "Champions", "Fashionista", "gem", "Spil med {n} forskellige skins.", [5, 10, 25, 50, 100],
+     lambda g, x: _distinct(g, lambda m: m.get("skin"))),
+
+    # ---- Progression
+    ("games", "Progression", "Veteran", "bridge", "Spil {n} ARAM-kampe.", [10, 100, 250, 500, 1000, 2500],
+     lambda g, x: _cumulative(g, lambda m: 1)),
+    ("hours", "Progression", "Tidsrøver", "bridge2", "Spil {n} timer ARAM.", [10, 25, 50, 100, 250, 500],
+     lambda g, x: _cumulative(g, lambda m: m["dur"] / 3600)),
+    ("mayhem", "Progression", "Kaos-elsker", "flame", "Spil {n} kampe ARAM: Mayhem.", [10, 50, 100, 250, 500],
+     lambda g, x: _cumulative(g, lambda m: 1 if m["mode"] == "KIWI" else 0)),
+    ("classic", "Progression", "Klassiker", "bridge3", "Spil {n} kampe klassisk ARAM.", [10, 50, 100, 250, 500],
+     lambda g, x: _cumulative(g, lambda m: 1 if m["mode"] == "ARAM" else 0)),
+    ("marathon", "Progression", "Maraton", "bridge2", "Spil en kamp på over {n} minutter.", [25, 30, 35, 40, 45],
+     lambda g, x: _peak(g, lambda m: m["dur"] / 60)),
+    ("daily", "Progression", "Dagens dosis", "stars", "Spil {n} ARAM-kampe på én dag.", [5, 10, 15, 20, 30],
+     lambda g, x: _per_day(g)),
+
+    # ---- Champ select (kun data appen selv har registreret)
+    ("rerolls", "Champ select", "Terningkaster", "cards", "Brug {n} rerolls i alt.", [10, 50, 100, 250, 500],
+     lambda g, x: _cumulative(x["selects"], lambda r: r.get("rerolls", 0))),
+    ("bench", "Champ select", "Bænkens herre", "laurel", "Tag {n} champions fra bænken.", [5, 25, 50, 100, 250],
+     lambda g, x: _cumulative(x["selects"], lambda r: len(r.get("fromBench", [])))),
+]
+
+# Gamle (1.x/2.0.0) achievement-id'er -> (nyt id, level), så tidligere oplåsninger bevares
+LEGACY = {"first_blood": ("killer", 1), "pentakill": ("pentakill", 1), "unstoppable": ("unstoppable", 4),
+          "comeback": ("comeback", 2), "damage_dealer": ("damage_dealer", 4), "jack": ("jack", 2),
+          "collector": ("collector", 4), "specialist": ("specialist", 4), "champion_master": ("target", 1),
+          "games_100": ("games", 2), "games_500": ("games", 4), "games_1000": ("games", 5),
+          "wins_50": ("wins", 2), "wins_100": ("wins", 3), "target_10": ("target", 2)}
+
+
+def migrate_legacy(unlocked):
+    """{gammelt_id: ms} -> {nyt_id: {level: ms}}."""
+    levels = {}
+    for old, ms in unlocked.items():
+        if old in LEGACY:
+            new, lvl = LEGACY[old]
+            cur = levels.setdefault(new, {})
+            cur[str(lvl)] = min(ms, cur.get(str(lvl), ms))
+    return levels
+
+
+def update_achievements(games, mastery, target, selects, stored, now_ms):
+    """Regner alle achievements ud og opdaterer stored ({id: {level: ms}}).
+    mastery: {champ: (level, point)}; selects: liste af champ select-registreringer (med "time").
+    Returnerer (liste til UI, nye [(id, level)]). Et opnået level forsvinder aldrig igen."""
+    extra = {"mastery": mastery, "target": target, "selects": selects}
+    out, new = [], []
+    for d in ACH_DEFS:
+        aid, cat, name, icon, desc, tiers, measure = d[:7]
+        lower = len(d) > 7 and d[7]
+        value, when = measure(games, extra)
+        reached = (lambda t: value is not None and value <= t) if lower else (lambda t: value >= t)
+        levels = stored.setdefault(aid, {})
+        top_game = None
+        for i, t in enumerate(tiers, 1):
+            if reached(t):
+                hit = when(t)
+                if hit:
+                    top_game = hit
+                if str(i) not in levels:
+                    levels[str(i)] = int(hit["time"]) if hit and hit.get("time") else now_ms
+                    new.append((aid, i))
+        level = max((int(k) for k in levels), default=0)
+        level = min(level, len(tiers))
+        nxt = tiers[level] if level < len(tiers) else None
+        out.append({
+            "id": aid, "category": cat, "name": name, "icon": icon,
+            "level": level, "maxLevel": len(tiers), "tiers": tiers, "lower": bool(lower),
+            "value": value, "next": nxt, "description": desc.replace("{n}", _fmt_n(nxt if nxt is not None else tiers[-1])),
+            "dates": {k: v for k, v in sorted(levels.items(), key=lambda kv: int(kv[0]))},
+            "gameId": top_game.get("id") if isinstance(top_game, dict) and "champ" in top_game else None,
+        })
     return out, new
+
+
+def _fmt_n(n):
+    if isinstance(n, float) and not n.is_integer():
+        return str(n)
+    n = int(n)
+    if n >= 1000000:
+        v = n / 1000000
+        return f"{v:g} mio."
+    return f"{n:,}".replace(",", ".")
