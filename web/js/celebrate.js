@@ -43,7 +43,7 @@ function showCelebration(c) {
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add("show"));
   confetti($(".cel-confetti", el), c.reachedTarget ? 260 : 150);
-  if (load("ui", {}).sound !== false) fanfare(c.reachedTarget);
+  if (load("ui", {}).sound === true) fanfare(c.reachedTarget);   // lyd er slået fra som standard
   const close = () => {
     if (!el.isConnected) return;
     el.classList.remove("show"); el.classList.add("hide");

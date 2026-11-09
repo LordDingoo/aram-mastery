@@ -17,7 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -307,6 +307,39 @@ def support_tank_stats(s):
             "spree": s.get("largestKillingSpree", 0)}
 
 
+def trim_live(data, by_name):
+    """Gør Live Client Data mindre og nemmere for siden. by_name: {championnavn (små bogstaver): id}."""
+    me = data.get("activePlayer", {}) or {}
+    me_ids = {x for x in (me.get("riotId"), me.get("summonerName"), me.get("riotIdGameName")) if x}
+    players, name_to_champ = [], {}
+    for pl in data.get("allPlayers", []) or []:
+        cid = by_name.get(str(pl.get("championName", "")).lower(), 0)
+        ids = {x for x in (pl.get("riotId"), pl.get("summonerName"), pl.get("riotIdGameName")) if x}
+        for x in ids:
+            name_to_champ[x] = cid
+            name_to_champ[x.split("#")[0]] = cid
+        sc = pl.get("scores", {}) or {}
+        players.append({
+            "champ": cid, "name": pl.get("riotIdGameName") or str(pl.get("summonerName", "")).split("#")[0],
+            "team": pl.get("team"), "level": pl.get("level", 0), "dead": bool(pl.get("isDead")),
+            "respawn": round(pl.get("respawnTimer", 0) or 0), "me": bool(ids & me_ids),
+            "k": sc.get("kills", 0), "d": sc.get("deaths", 0), "a": sc.get("assists", 0), "cs": sc.get("creepScore", 0),
+            "items": [it.get("itemID", 0) for it in sorted(pl.get("items", []) or [], key=lambda it: it.get("slot", 0))],
+        })
+    events = []
+    for ev in (data.get("events", {}) or {}).get("Events", [])[-12:]:
+        name = ev.get("EventName")
+        if name not in ("ChampionKill", "Multikill", "FirstBlood", "Ace"):
+            continue
+        events.append({"type": name, "time": round(ev.get("EventTime", 0)),
+                       "killer": name_to_champ.get(ev.get("KillerName") or ev.get("Recipient") or ev.get("Acer"), 0),
+                       "victim": name_to_champ.get(ev.get("VictimName"), 0),
+                       "streak": ev.get("KillStreak", 0), "team": ev.get("AcingTeam")})
+    gd = data.get("gameData", {}) or {}
+    return {"time": round(gd.get("gameTime", 0)), "mode": gd.get("gameMode"), "gold": round(me.get("currentGold", 0) or 0),
+            "level": me.get("level", 0), "players": players, "events": events[-8:]}
+
+
 def http_get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "aram-mastery"})
     with urllib.request.urlopen(req, timeout=10) as r:
@@ -400,6 +433,10 @@ class LiveSource:
                                "points": (before or 0) + (gained or 0), "until": until or 0}
             changed = True
             save_json(DEBUG_FILE, raw)   # til fejlfinding: den sidste rå opdatering
+            # Til "efter kampen": hvor mange mastery-point kampen gav
+            self.last_mastery_update = {"gameId": game, "champ": cid, "before": before or 0, "gained": gained or 0,
+                                        "levelBefore": client_level, "level": level, "until": until or 0,
+                                        "grade": raw.get("playerGrade") or raw.get("grade") or ""}
         if changed:
             save_json(FIXES_FILE, self.fixes)
 
@@ -463,9 +500,10 @@ class LiveSource:
             if phase not in IN_GAME:
                 self.sync_matches()
             text = PHASES.get(phase, f"Ikke i champ select ({phase})")
-            state = {"status": text, "summary": self.summary(), "overview": list(self.champs)}
+            state = {"status": text, "summary": self.summary(), "overview": list(self.champs), "phase": phase}
             if phase in IN_GAME:
                 self.capture_game_skin()
+                state["live"] = self.live_game()
                 build = self.game_build()
                 if build:
                     state["build"] = build
@@ -505,6 +543,7 @@ class LiveSource:
                      ("Bænken", bench), ("Holdkammerater (kan byttes)", team)]
         return {
             "status": status,
+            "phase": phase,
             "sections": sections,
             "summary": self.summary(),
             "overview": list(self.champs),
@@ -516,7 +555,8 @@ class LiveSource:
     # til ~300 bytes) i en fil pr. konto. Så vokser historikken, hver gang appen åbnes.
 
     def sync_matches(self, force=False):
-        if not force and time.time() - getattr(self, "match_time", 0) < MATCH_SYNC_SECONDS:
+        interval = 10 if time.time() < getattr(self, "fast_sync_until", 0) else MATCH_SYNC_SECONDS
+        if not force and time.time() - getattr(self, "match_time", 0) < interval:
             return
         self.match_time = time.time()
         if not getattr(self, "puuid", None):
@@ -595,6 +635,8 @@ class LiveSource:
                 self.remember_skin(game["gameId"], skin)
                 self.current_skin = skin
                 self.rekey_champ_select(game["gameId"])
+                self.current_game_id = game["gameId"]
+                self.current_champ = p["championId"]
 
     def champ_data(self, champ_id):
         cache = self.__dict__.setdefault("champ_cache", {})
@@ -785,6 +827,22 @@ class LiveSource:
                "time": g.get("gameCreation"), "players": players}
         cache[game_id] = out
         return out
+
+    # ---- live-data inde i spillet (Riots officielle Live Client Data API, port 2999)
+
+    def live_game(self):
+        """Live-tal fra den igangværende kamp: tid, spillere, K/D/A, items og events.
+        None hvis spillet ikke svarer (fx i loading screen)."""
+        try:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            with urllib.request.urlopen("https://127.0.0.1:2999/liveclientdata/allgamedata",
+                                        context=ctx, timeout=1.5) as r:
+                data = json.loads(r.read())
+        except Exception:
+            return None
+        return trim_live(data, {v.lower(): k for k, v in self.champs.items()})
 
     def subset_options(self, session):
         """De champions man kan vælge imellem (tom liste i tilstande uden det)."""
@@ -1038,9 +1096,15 @@ class DemoSource(LiveSource):
         self.sync_matches()
         if self.lcu is None:
             self.connect()
+        if "--postgame" in sys.argv:
+            last = max(self.matches.values(), key=lambda m: m["time"])
+            self.current_game_id, self.current_champ = last["id"], last["champ"]
+            return {"status": "Kampen er slut (DEMO)", "summary": self.summary(),
+                    "overview": list(self.champs), "phase": "EndOfGame"}
         if "--ingame" in sys.argv:
+            self.current_champ = 22
             state = {"status": "I kamp (DEMO)", "summary": self.summary(),
-                     "overview": list(self.champs)}
+                     "overview": list(self.champs), "phase": "InProgress", "live": demo_live(self.champs)}
             if self.build_enabled:
                 if self.build and self.build["key"][1] != self.build_mode:
                     self.build = None
@@ -1049,7 +1113,7 @@ class DemoSource(LiveSource):
             return state
         if "--lobby" in sys.argv:
             return {"status": "I lobby (DEMO)", "summary": self.summary(),
-                    "overview": list(self.champs)}
+                    "overview": list(self.champs), "phase": "Lobby"}
         return {"status": "Champ select (DEMO)",
                 "sections": [("Vælg mellem", [22, 99, 157]),
                              ("Bænken", [86, 238, 64, 10, 11, 12, 13, 14]),
@@ -1057,3 +1121,23 @@ class DemoSource(LiveSource):
                 "summary": self.summary(), "overview": list(self.champs)}
 
 
+def demo_live(champs):
+    """Falske live-data til demoen: en kamp der tikker af sted."""
+    import random
+    t = int(time.time()) % 1500 + 60
+    rnd = random.Random(t // 20)
+    ids = [22, 1, 103, 412, 51, 99, 157, 86, 238, 64]
+    names = ["Dig", "Poro Enjoyer", "Snowball King", "Bridge Troll", "Abyss Walker",
+             "Frost Bite", "Mayhem Max", "Ice Queen", "Kite Runner", "Nexus Ninja"]
+    players = []
+    for i, cid in enumerate(ids):
+        k, d = rnd.randint(1, 14) + (6 if i == 0 else 0), rnd.randint(0, 9)
+        players.append({"champ": cid, "name": names[i], "team": "ORDER" if i < 5 else "CHAOS",
+                        "level": min(18, 6 + t // 120 + rnd.randint(-1, 1)), "dead": rnd.random() < .15,
+                        "respawn": rnd.randint(5, 30), "me": i == 0, "k": k, "d": d, "a": rnd.randint(2, 25),
+                        "cs": rnd.randint(20, 90), "items": rnd.sample([3006, 3031, 6672, 3046, 3072, 3036, 3089, 3157, 3020, 3153], 4)})
+    events = [{"type": "ChampionKill", "time": t - 70 + i * 12, "killer": rnd.choice(ids), "victim": rnd.choice(ids),
+               "streak": 0, "team": None} for i in range(5)]
+    events.insert(2, {"type": "Multikill", "time": t - 40, "killer": 22, "victim": 0, "streak": 3, "team": None})
+    return {"time": t, "mode": "ARAM", "gold": rnd.randint(300, 2500), "level": players[0]["level"],
+            "players": players, "events": events[-8:]}

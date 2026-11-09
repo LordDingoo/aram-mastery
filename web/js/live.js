@@ -1,5 +1,5 @@
-// Live-fanen: champ select (holdanalyse, anbefalinger, sammenligning og felterne) og
-// random build i kampen.
+// Live-fanen: champ select (holdanalyse, anbefalinger, sammenligning og felterne),
+// kamp-skærmen med live-tal og efter-kampen-siden.
 
 const BADGE_INFO = {
   "Best Overall": "Bedst samlet ud fra din winrate, KDA, erfaring og mastery",
@@ -9,7 +9,9 @@ const BADGE_INFO = {
 };
 
 function renderLive(fresh) {
-  if (S.build) return renderIngame(fresh);
+  const kind = liveKind();
+  if (kind === "ingame") return renderInGame(fresh);
+  if (kind === "postgame") return renderPostgame(fresh);
   const key = JSON.stringify([S.sections, S.target, S.champSelect,
     S.sections.flatMap(([, ids]) => ids.map(id => champ(id) && champ(id).level)), ui.compare]);
   if (!fresh && key === gridKey) return;
@@ -86,21 +88,204 @@ function compareHTML(cands) {
   </section>`;
 }
 
-function renderIngame(fresh) {
-  const b = S.build;
-  const key = JSON.stringify(b);
+// ---------------------------------------------------------------- i kamp
+//
+// Live-tal fra Riots Live Client Data API: kamp-ur, din K/D/A, rekord-jagt, scoreboard,
+// kill-feed og dit random build (med flueben ved items du har købt).
+
+let liveCtx = { champ: null, records: null, recordsAll: null, ach: null };
+
+function myLivePlayer() { return S.live && S.live.players ? S.live.players.find(p => p.me) : null; }
+function myLiveChamp() {
+  const me = myLivePlayer();
+  return (me && me.champ) || (S.build && S.build.champ_id) || null;
+}
+
+async function loadLiveContext(cid) {
+  liveCtx = { champ: cid, records: null, recordsAll: null, ach: null };
+  try {
+    const [c, d, a] = await Promise.all([getJSON(`/api/champ/${cid}`), getJSON("/api/dashboard"), getJSON("/api/achievements")]);
+    if (liveCtx.champ !== cid) return;
+    liveCtx.records = c.records; liveCtx.recordsAll = d.records; liveCtx.ach = a.achievements;
+    gridKey = "";
+    if (liveKind() === "ingame") renderInGame(false);
+  } catch {}
+}
+
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function renderInGame(fresh) {
+  const L = S.live, me = myLivePlayer(), cid = myLiveChamp();
+  if (cid && liveCtx.champ !== cid) loadLiveContext(cid);
+  const key = JSON.stringify([L, S.build, liveCtx.records != null]);
   if (!fresh && key === gridKey) return;
   gridKey = key;
-  const mode = b.mode === "champ" ? `Passer til ${esc(b.champ || "din champion")}` : "Total tilfældig";
-  const note = b.sent ? `Buildet ligger også i shoppen under item sets: <b>”ARAM Random Build”</b>`
-    : b.champ ? "Kunne ikke sendes til shoppen - køb items ud fra listen her"
-    : "Lavet efter spillet startede, så det er ikke i shoppen";
+  if (!L) {
+    // Loading screen: spillet svarer endnu ikke på live-API'et
+    view.innerHTML = `${cid ? ingameHero(cid, null) : ""}
+      <section class="glass empty-card"><h3>Loading screen</h3><p>Live-tallene dukker op, så snart kampen er i gang.</p></section>
+      ${buildCardHTML(null)}`;
+    return;
+  }
+  const order = L.players.filter(p => me && p.team === me.team), chaos = L.players.filter(p => !me || p.team !== me.team);
   view.innerHTML = `
-    <div class="build-title">Random build${b.champ ? " · " + esc(b.champ) : ""}</div>
-    <div class="build-sub">${mode}</div>
-    <div class="items">${b.items.map(([iid, name, gold, boots], i) => `
-      <div class="glass item${boots ? " boots" : ""}" style="--i:${i}">
-        <img src="${item(iid)}" alt=""><div><b>${esc(name)}</b>
-        <span>${fmt(gold)} gold${boots ? " · Boots" : ""}</span></div></div>`).join("")}</div>
-    <div class="note">${note}</div>`;
+    ${ingameHero(cid, me)}
+    ${recordHuntHTML(me)}
+    ${buildCardHTML(me)}
+    <div class="sb">
+      ${teamBoard("Dit hold", order, true)}
+      ${teamBoard("Modstandere", chaos, false)}
+    </div>
+    ${killFeedHTML(L.events)}`;
+}
+
+function ingameHero(cid, me) {
+  const c = champ(cid) || { name: champName(cid), level: 0, points: 0, until: 0 };
+  const L = S.live;
+  return `<div class="hero ig-hero"><div class="art" style="background-image:url('${splash(cid, S.currentSkin || favSkin(cid))}')"></div>
+    <div class="ig-clock">${L ? clock(L.time) : "–:––"}<small>${esc(L && L.mode === "KIWI" ? "ARAM: Mayhem" : "ARAM")}</small></div>
+    <div class="hero-info"><img src="${icon(cid)}" alt="">
+      <div><h2>${esc(c.name)}</h2>
+        <div class="sub">Mastery ${c.level}${c.until > 0 ? ` · ${fmt(c.until)} point til level ${c.level + 1}` : ""}</div></div></div>
+    ${me ? `<div class="ig-me">
+      <div><small>K / D / A</small><b>${me.k} / ${me.d} / ${me.a}</b></div>
+      <div><small>Level</small><b>${me.level}</b></div>
+      <div><small>CS</small><b>${me.cs}</b></div>
+      <div><small>Guld</small><b>${fmt(L.gold)}</b></div>
+    </div>` : ""}
+  </div>`;
+}
+
+function recordHuntHTML(me) {
+  if (!me) return "";
+  const rows = [];
+  const r = liveCtx.records, ra = liveCtx.recordsAll, name = champName(myLiveChamp());
+  const bar = (label, now, best, sub) => {
+    const pctv = best ? Math.min(now / best, 1) : 0, beat = best != null && now > best;
+    return `<div class="hunt${beat ? " beat" : ""}"><div class="hunt-top"><span>${label}</span>
+      <b>${beat ? "Ny rekord! " : ""}${now}${best != null ? ` / ${best}` : ""}</b></div>
+      <div class="hunt-bar"><i style="width:${(beat ? 1 : pctv) * 100}%"></i></div><small>${sub}</small></div>`;
+  };
+  if (r && r.mostKills) rows.push(bar("Kills", me.k, r.mostKills.value, `din rekord med ${esc(name)}`));
+  else if (ra && ra.mostKills) rows.push(bar("Kills", me.k, ra.mostKills.value, "din rekord i ARAM"));
+  if (r && r.mostAssists) rows.push(bar("Assists", me.a, r.mostAssists.value, `din rekord med ${esc(name)}`));
+  // Achievements der kan nås i denne kamp (målt i én kamp)
+  const live = { kill_frenzy: me.k, assist_frenzy: me.a };
+  for (const a of (liveCtx.ach || [])) {
+    if (!(a.id in live) || a.next == null) continue;
+    rows.push(bar(`${a.name} · ${TIER_NAMES[a.level] || ""}`, live[a.id], a.next, esc(a.description)));
+  }
+  if (!rows.length) return "";
+  return `<section class="glass hunt-card"><div class="tc-head"><h3>Rekord-jagt</h3><span class="muted small">opdateres live</span></div>
+    <div class="hunts">${rows.slice(0, 4).join("")}</div></section>`;
+}
+
+function buildCardHTML(me) {
+  const b = S.build;
+  if (!b) return "";
+  const owned = new Set(me ? me.items : []);
+  const got = b.items.filter(([iid]) => owned.has(+iid)).length;
+  return `<section class="glass ig-build">
+    <div class="tc-head"><h3>Dit random build</h3><span class="muted small">${me ? `${got} / ${b.items.length} købt` : esc(b.mode === "champ" ? "passer til championen" : "total tilfældig")}</span></div>
+    <div class="ig-items">${b.items.map(([iid, name, gold, boots]) => `
+      <div class="ig-item${owned.has(+iid) ? " got" : ""}" data-tip="${esc(name)} · ${fmt(gold)} guld${owned.has(+iid) ? " · købt" : ""}">
+        <img src="${item(iid)}" alt="">${owned.has(+iid) ? "<i>✓</i>" : ""}</div>`).join("")}</div>
+    ${b.sent ? `<p class="muted small">Ligger også i shoppen under item sets som ”ARAM Random Build”.</p>` : ""}
+  </section>`;
+}
+
+function teamBoard(title, players, mine) {
+  const k = players.reduce((s, p) => s + p.k, 0);
+  return `<section class="glass sb-team ${mine ? "mine" : "enemy"}">
+    <div class="team-head"><b>${title}</b><span class="muted">${k} kills</span></div>
+    ${players.map(p => `<div class="sb-row${p.me ? " me" : ""}${p.dead ? " dead" : ""}">
+      <div class="sb-icon"><img src="${icon(p.champ)}" alt=""><em>${p.level}</em>${p.dead ? `<span>${p.respawn}</span>` : ""}</div>
+      <div class="pl-name"><b>${esc(champName(p.champ))}</b><span>${esc(p.name)}</span></div>
+      <div class="pl-kda">${p.k}/${p.d}/${p.a}</div>
+      <div class="sb-cs">${p.cs} cs</div>
+      ${itemsHTML(p.items.slice(0, 6))}
+    </div>`).join("")}
+  </section>`;
+}
+
+function killFeedHTML(events) {
+  if (!events || !events.length) return "";
+  const line = e => {
+    if (e.type === "Multikill") {
+      const word = { 2: "Double kill", 3: "Triple kill", 4: "Quadra kill", 5: "Pentakill" }[e.streak] || "Multikill";
+      return `<img src="${icon(e.killer)}" alt=""><b class="mk">${word}!</b>`;
+    }
+    if (e.type === "Ace") return `<b class="mk">Ace!</b>`;
+    if (e.type === "FirstBlood") return `<img src="${icon(e.killer)}" alt=""><b class="mk">First Blood</b>`;
+    return `<img src="${icon(e.killer)}" alt=""><span class="kf-arrow">dræbte</span><img src="${icon(e.victim)}" alt="">`;
+  };
+  return `<section class="glass feed"><div class="tc-head"><h3>Kill-feed</h3></div>
+    ${[...events].sort((a, b) => b.time - a.time).map(e => `<div class="kf"><span class="kf-t">${clock(e.time)}</span>${line(e)}</div>`).join("")}</section>`;
+}
+
+// ---------------------------------------------------------------- efter kampen
+
+let pgData = null, pgFor = null;
+
+async function renderPostgame(fresh) {
+  const pg = S.postgame;
+  const key = `${pg.gameId}:${pg.ready}:${(pg.achievements || []).length}`;
+  if (!fresh && key === gridKey) return;
+  gridKey = key;
+  if (!pgData || pgFor !== key) {
+    if (fresh || !pgData) view.innerHTML = postgameShell(pg, null);
+    try { pgData = await getJSON("/api/postgame"); pgFor = key; } catch { gridKey = ""; return; }
+    if (liveKind() !== "postgame" || current !== "live") return;
+  }
+  view.innerHTML = postgameShell(pg, pgData);
+  const close = $("#pg-close");
+  if (close) close.addEventListener("click", () => { save("postgame", { dismissed: pg.gameId }); setTab("dashboard"); });
+}
+
+function delta(now, avg, higherBetter = true) {
+  if (avg == null || !avg) return "";
+  const d = (now - avg) / avg, good = higherBetter ? d >= 0 : d <= 0;
+  return `<span class="${good ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(d * 100))}%</span>`;
+}
+
+function postgameShell(pg, d) {
+  const m = d && d.match;
+  const cid = (m && m.champ) || pg.champ;
+  const name = champName(cid);
+  const skin = (m && m.skin) || pg.skin || favSkin(cid);
+  let body;
+  if (!m) {
+    body = `<section class="glass empty-card"><div class="spinner" style="margin:0 0 12px"></div>
+      <h3>Henter kampen fra klienten</h3><p>League lægger kampen i match history lidt efter, den er slut. Det tager normalt under et minut.</p></section>`;
+  } else {
+    const avg = d.average, mu = d.mastery;
+    const kda = kdaOf(m);
+    const muHTML = mu ? `<section class="glass pg-mastery">
+        <img src="img/mastery/mastery-${Math.max(1, Math.min(10, mu.level))}.png" alt="">
+        <div class="pgm-body">
+          <small>Mastery</small>
+          <b>+${fmt(mu.gained)} point${mu.grade ? ` <span class="grade">${esc(mu.grade)}</span>` : ""}</b>
+          <span>${mu.level > mu.levelBefore ? `Level ${mu.levelBefore} → <strong>${mu.level}</strong>` : `Level ${mu.level}`}${mu.until > 0 ? ` · ${fmt(mu.until)} point til level ${mu.level + 1}` : ""}</span>
+        </div></section>`
+      : `<section class="glass pg-mastery off"><div class="pgm-body"><small>Mastery</small><span class="muted">Mastery-point for kampen er utilgængelige (appen var ikke åben, da kampen sluttede).</span></div></section>`;
+    const recs = (d.records || []).map(r => `<span class="chip pg-rec">★ Ny rekord: ${esc(r.label)} ${r.scope === "samlet" ? "i ARAM" : `med ${esc(name)}`}
+      <b>${r.key === "kda" ? dec(r.value, 2) : fmt(r.value)}</b><small>før ${r.key === "kda" ? dec(r.old, 2) : fmt(r.old)}</small></span>`).join("");
+    const achs = (pg.achievements || []).map(a => `<span class="chip pg-ach t${a.level}" data-tip="${esc(a.tier)}">${achIcon(a.icon)}<b>${esc(a.name)}</b><small>Level ${a.level}</small></span>`).join("");
+    body = `
+      <section class="glass my-line pg-line">
+        <div class="hs"><small>KDA</small><b>${m.k} / ${m.d} / ${m.a}</b><span class="muted">${kda.toFixed(2)} ${avg ? delta(kda, avg.kda) : ""}</span></div>
+        <div class="hs"><small>Skade</small><b>${fmt(m.dmg)}</b><span class="muted">${avg ? delta(m.dmg, avg.avgDmg) : "til champions"}</span></div>
+        <div class="hs"><small>Guld</small><b>${fmt(m.gold || 0)}</b><span class="muted">lvl ${m.lvl || "–"}</span></div>
+        <div class="hs items-cell"><small>Build</small>${itemsHTML(m.items || [])}</div>
+      </section>
+      ${avg ? `<p class="muted small">▲▼ sammenlignet med dit snit i ${avg.games} tidligere ${avg.games === 1 ? "kamp" : "kampe"} med ${esc(name)}.</p>` : `<p class="muted small">Din første gemte kamp med ${esc(name)} – næste gang sammenlignes med dit snit.</p>`}
+      ${muHTML}
+      ${recs || achs ? `<div class="section-title">Denne kamp</div><div class="chips pg-chips">${recs}${achs}</div>` : ""}
+      <div class="pg-actions"><button class="ghost-btn" data-match="${m.id}">Se hele kampen</button><button class="ghost-btn" id="pg-close">Luk</button></div>`;
+  }
+  return `<div class="hero match-hero"><div class="art" style="background-image:url('${splash(cid, skin)}')"></div>
+    <div class="hero-info"><img src="${icon(cid)}" alt="" data-champ="${cid}">
+      <div><h2 class="${m ? (m.win ? "res-win" : "res-loss") : ""}">${m ? (m.win ? "Sejr" : "Tab") : "Kampen er slut"}</h2>
+        <div class="sub">${esc(name)}${m ? ` · ${esc((d.modes || {})[m.mode] || m.mode)} · ${dur(m.dur)}` : ""}</div></div></div></div>
+    ${body}`;
 }

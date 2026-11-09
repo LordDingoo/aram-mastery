@@ -39,7 +39,7 @@ function renderSettings(fresh) {
   $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
   $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
   bindSeg("build-mode", v => post({ build_mode: v }));
-  $("#st-sound").checked = ui.sound !== false;
+  $("#st-sound").checked = ui.sound === true;
   $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); });
   $("#st-test-cel").addEventListener("click", () => {
     const owned = S.overview.filter(id => champ(id) && champ(id).owned && champ(id).level > 0);

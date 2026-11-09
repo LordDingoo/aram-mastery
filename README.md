@@ -25,7 +25,7 @@
 
 **Achievements med levels.** 42 ARAM-achievements med op til 6 levels hver (Bronze, Sølv, Guld, Platin, Diamant og Mester), i alt 225 levels, fordelt på multikills, kamp, skade, support, tank, sejre, champions, progression og champ select. Fx Pentakill (1, 5, 10, 25 og 50 pentakills), Helbreder (heal i alt), Kontrolfreak (CC-score) og Uigennemtrængelig (afbødet skade). De låses op automatisk ud fra dine kampe, dit mastery og champ select. Hvert level får sin egen dato, og du ser altid fremgangen mod det næste. Heal og skjold på holdkammerater giver klienten ikke, så de er ikke med.
 
-**Fejringer.** Når en champion stiger i mastery, fylder dens splash vinduet, og det rigtige mastery-emblem flyver ind med lysstråler, konfetti og en lille fanfare (kan slås fra). Ekstra fejring, når du når dit mål. Nye achievement-levels vises som en tydelig notifikation øverst, appen blinker i proceslinjen, og fanen viser hvor mange nye du ikke har set.
+**Fejringer.** Når en champion stiger i mastery, fylder dens splash vinduet, og det rigtige mastery-emblem flyver ind med lysstråler, konfetti og en valgfri fanfare (slået fra som standard). Ekstra fejring, når du når dit mål. Nye achievement-levels vises som en tydelig notifikation øverst, appen blinker i proceslinjen, og fanen viser hvor mange nye du ikke har set.
 
 **Match History.** Alle gemte ARAM-kampe med filter for sejr/tab og champion. Klik på en kamp for at se begge hold med alle 10 spillere, K/D/A, skade og items, og hvad der skete i champ select (rerolls og bænk).
 
@@ -33,6 +33,10 @@
 - **Holdanalyse:** AD/AP-fordeling, frontline, engage og utility, med en kort anbefaling som "Jeres hold mangler frontline"
 - **Anbefalinger** ud fra *dine egne* tal: Best Overall, Best Win Rate, Most Played og Mastery Priority
 - **Sammenligning** af de champions, du kan få
+
+**I kamp.** En live kamp-skærm via Riots officielle Live Client Data API: kamp-ur, din K/D/A, level, CS og guld, rekord-jagt (fx kills mod din rekord med championen og achievements du kan nå i kampen), scoreboard for begge hold med items og respawn-tid, kill-feed og dit random build med flueben ved de items, du har købt.
+
+**Efter kampen.** Sejr eller tab med dine tal sammenlignet med dit snit med championen, mastery-point og karakter, rekorder du slog, achievements du låste op og et link til hele kampen.
 
 **Random build.** Laver et tilfældigt build (helt tilfældigt eller tilpasset din champion) i champ select, viser det i loading screen og sender det til shoppen i spillet som et item set.
 
@@ -77,7 +81,7 @@ python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ### Byg exe-filen
 
 ```bash
-pyinstaller --onefile --noconsole --name "ARAM Mastery 2.3.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
+pyinstaller --onefile --noconsole --name "ARAM Mastery 2.4.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
 ```
 
 Versionsnummeret står i `VERSION` i `core.py`.

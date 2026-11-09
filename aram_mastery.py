@@ -53,6 +53,8 @@ class Backend:
         self.achievements = []        # seneste beregning (til siden)
         self.toasts = []              # nyligt oplåste achievements (notifikation)
         self.celebrations = []        # mastery-stigninger der skal fejres
+        self.postgame = None          # den kamp der lige er slut (til "efter kampen")
+        self.last_phase = None
         self.ach_key = None
         threading.Thread(target=self.worker, daemon=True).start()
 
@@ -60,6 +62,7 @@ class Backend:
         while True:
             try:
                 st = self.source.poll()
+                self.track_phase(st.get("phase"))
                 self.check_mastery_ups()
                 self.check_achievements()
                 self.state = self.public_state(st)
@@ -149,6 +152,64 @@ class Backend:
                                     "ts": int(time.time() * 1000)})
             self.toasts = self.toasts[-8:]
             self.flash()
+            if self.postgame and time.time() * 1000 - self.postgame["ended"] < 15 * 60 * 1000:
+                for aid, lvl in top.items():
+                    a = by_id[aid]
+                    self.postgame["achievements"].append({"id": aid, "name": a["name"], "icon": a["icon"], "level": lvl,
+                                                          "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1]})
+
+    # ---- efter kampen
+
+    def track_phase(self, phase):
+        prev, self.last_phase = self.last_phase, phase
+        src = self.source
+        if phase == "ChampSelect":
+            self.postgame = None
+        demo_post = isinstance(src, core.DemoSource) and phase == "EndOfGame" and not self.postgame
+        if demo_post or (prev in core.IN_GAME and phase and phase not in core.IN_GAME and phase != "ChampSelect"):
+            gid = getattr(src, "current_game_id", None)
+            if gid:
+                self.postgame = {"gameId": gid, "champ": getattr(src, "current_champ", None),
+                                 "skin": getattr(src, "current_skin", None), "ended": int(time.time() * 1000),
+                                 "achievements": []}
+                src.fast_sync_until = time.time() + 600   # hent kampen hurtigt fra match history
+
+    def postgame_details(self):
+        pg = self.postgame
+        if not pg:
+            return {"postgame": None}
+        games = self.all_matches()
+        m = next((g for g in games if g["id"] == pg["gameId"]), None)
+        out = {"postgame": pg, "match": m, "modes": core.MODE_NAMES}
+        if not m:
+            return out                       # kampen er ikke i match history endnu
+        before = [g for g in games if g["id"] != m["id"] and g["time"] < m["time"]]
+        same = [g for g in before if g["champ"] == m["champ"]]
+        out["average"] = stats.summary(same) if same else None
+        out["averageAll"] = stats.summary(before) if before else None
+        # Rekorder slået (både med championen og samlet)
+        broken = []
+        checks = [("kills", "flest kills", lambda g: g["k"]), ("assists", "flest assists", lambda g: g["a"]),
+                  ("dmg", "mest skade", lambda g: g["dmg"]), ("kda", "bedste KDA", stats.kda)]
+        for key, label, f in checks:
+            if before and f(m) > max(f(g) for g in before):
+                broken.append({"key": key, "label": label, "scope": "samlet", "value": f(m),
+                               "old": max(f(g) for g in before)})
+            elif same and f(m) > max(f(g) for g in same):
+                broken.append({"key": key, "label": label, "scope": "champion", "value": f(m),
+                               "old": max(f(g) for g in same)})
+        out["records"] = broken
+        mu = getattr(self.source, "last_mastery_update", None)
+        if isinstance(self.source, core.DemoSource):
+            c = self.source.info(m["champ"])
+            mu = {"gameId": m["id"], "champ": m["champ"], "gained": 1840, "before": c[2] - 1840,
+                  "levelBefore": c[1], "level": c[1], "until": c[4] or 3200, "grade": "A-"}
+        out["mastery"] = mu if mu and mu.get("gameId") == m["id"] else None
+        try:
+            out["full"] = self.source.game_detail(m["id"])
+        except Exception:
+            out["full"] = None
+        return out
 
     # ---- mastery-fejring
     #
@@ -300,6 +361,12 @@ class Backend:
             "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,
             "toasts": self.toasts,
             "celebrations": self.celebrations,
+            "phase": st.get("phase"),
+            "currentSkin": getattr(self.source, "current_skin", None),
+            "live": st.get("live"),
+            "postgame": dict(self.postgame, ready=any(m["id"] == self.postgame["gameId"]
+                                                       for m in getattr(self.source, "matches", {}).values()))
+                        if self.postgame else None,
             # [opnåede levels, levels i alt]
             "achievementCount": [sum(a["level"] for a in self.achievements),
                                  sum(a["maxLevel"] for a in self.achievements)],
@@ -464,6 +531,8 @@ def make_handler(backend):
                 m = re.fullmatch(r"/api/match/(\d+)", path)
                 if m:
                     return self.json(backend.match_detail(int(m[1])))
+                if path == "/api/postgame":
+                    return self.json(backend.postgame_details())
                 if path == "/api/achievements":
                     return self.json({"achievements": backend.achievements})
                 m = re.fullmatch(r"/img/icon/(\d+)", path)

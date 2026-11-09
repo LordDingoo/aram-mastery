@@ -97,7 +97,16 @@ async function poll() {
 
 // ---------------------------------------------------------------- navigation
 
-function isLive() { return !!(S && S.connected && ((S.sections && S.sections.length) || S.build)); }
+// Live-fanen: champ select -> i kamp -> efter kampen
+const IN_GAME = ["GameStart", "InProgress", "Reconnect"];
+function liveKind() {
+  if (!S || !S.connected) return null;
+  if (S.sections && S.sections.length) return "select";
+  if (IN_GAME.includes(S.phase) || S.build) return "ingame";
+  if (S.postgame && load("postgame", {}).dismissed !== S.postgame.gameId) return "postgame";
+  return null;
+}
+function isLive() { return !!liveKind(); }
 
 function setTab(t) {
   tab = t; overlay = null;
@@ -117,14 +126,15 @@ $("#nav").addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && overlay) closeOverlay(); });
 
 function updateNav() {
-  const live = isLive();
+  const kind = liveKind();
   const liveBtn = $(".live-tab");
-  liveBtn.hidden = !live;
-  $("#live-label").textContent = S && S.build ? "I kamp" : "Champ select";
-  // Champ select / kamp starter: skift automatisk til live-fanen. Slutter den: tilbage.
-  if (live && !liveWas) { tab = "live"; overlay = null; }
-  if (!live && liveWas && tab === "live") tab = "dashboard";
-  liveWas = live;
+  liveBtn.hidden = !kind;
+  liveBtn.classList.toggle("post", kind === "postgame");
+  $("#live-label").textContent = { select: "Champ select", ingame: "I kamp", postgame: "Efter kampen" }[kind] || "";
+  // Ny fase (champ select, kamp, efter kampen): skift automatisk til live-fanen. Slut: tilbage.
+  if (kind && kind !== liveWas) { tab = "live"; overlay = null; }
+  if (!kind && liveWas && tab === "live") tab = "dashboard";
+  liveWas = kind;
   $$("#nav button").forEach(b => b.classList.toggle("sel", b.dataset.tab === tab && !overlay));
   const [got, all] = (S && S.achievementCount) || [0, 0];
   $("#ach-count").textContent = all ? `${got}/${all}` : "";
@@ -164,7 +174,8 @@ function render() {
 function setAmbient(kind, arg) {
   const amb = $("#ambient"), img = $(".ambient-img", amb);
   let url = null, sharp = false;
-  if (kind === "live" && S.build && S.build.champ_id) { url = splash(S.build.champ_id, S.build.skin); sharp = true; }
+  if (kind === "live" && liveKind() === "ingame" && myLiveChamp()) { url = splash(myLiveChamp(), S.currentSkin || favSkin(myLiveChamp())); sharp = true; }
+  else if (kind === "live" && liveKind() === "postgame" && S.postgame.champ) url = splash(S.postgame.champ, S.postgame.skin || favSkin(S.postgame.champ));
   else if (kind === "champ") url = splash(+arg, window.champDetailFav ?? favSkin(+arg));
   else if (kind === "match" && window.matchAmbient) url = window.matchAmbient;
   else if (S.ambient) url = splash(S.ambient.champ, S.ambient.skin);
