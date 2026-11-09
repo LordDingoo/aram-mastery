@@ -22,7 +22,28 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import webview
+
+
+def unblock_app_files():
+    """Fjerner Windows' "hentet fra internettet"-markering (Zone.Identifier) fra appens egne
+    filer. Udpakkes zip-filen fra en download, får alle filer markeringen, og så nægter .NET
+    at indlæse pythonnets Python.Runtime.dll - vinduet kan ikke åbne. Skal ske før webview
+    indlæser .NET. Kun når appen kører som bygget exe."""
+    if not getattr(sys, "frozen", False):
+        return
+    roots = {os.path.dirname(sys.executable), getattr(sys, "_MEIPASS", "")}
+    for root in filter(None, roots):
+        for base, _, files in os.walk(root):
+            for f in files:
+                try:
+                    os.remove(os.path.join(base, f) + ":Zone.Identifier")
+                except OSError:
+                    pass          # ingen markering, eller ikke tilladt - exe.config er reserven
+
+
+unblock_app_files()
+
+import webview  # noqa: E402  (skal importeres efter unblock_app_files)
 
 import core
 import stats

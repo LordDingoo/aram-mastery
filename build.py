@@ -69,6 +69,11 @@ def main():
     if os.path.isdir(folder):
         shutil.rmtree(folder)
     shutil.move(os.path.join(work, "dist", NAME), folder)
+    # Reserve hvis appen ikke selv kan fjerne "hentet fra internettet"-markeringen:
+    # lad .NET indlæse appens egne DLL'er (pythonnet) alligevel.
+    with open(os.path.join(folder, f"{NAME}.exe.config"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <runtime>\n'
+                '    <loadFromRemoteSources enabled="true"/>\n  </runtime>\n</configuration>\n')
     zpath = os.path.join(ROOT, f"{NAME} {ver}.zip")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for base, _, files in os.walk(folder):
