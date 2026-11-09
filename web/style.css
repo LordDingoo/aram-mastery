@@ -665,7 +665,7 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 }
 .toast {
   --tc: var(--gold-hi);
-  position: relative; display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 40px 12px 12px; cursor: pointer;
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 18px 12px 12px;
   background: linear-gradient(100deg, color-mix(in srgb, var(--tc) 22%, rgba(10, 14, 22, .96)), rgba(10, 14, 22, .96) 55%);
   border: 1px solid color-mix(in srgb, var(--tc) 70%, transparent); border-radius: 14px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, .6), 0 0 32px color-mix(in srgb, var(--tc) 40%, transparent);
@@ -702,11 +702,6 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .toast-text small { display: block; font-size: 10px; font-weight: 700; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
 .toast-text b { display: block; font: 800 19px/1.2 "Cinzel", serif; color: var(--text); text-shadow: 0 0 14px color-mix(in srgb, var(--tc) 50%, transparent); }
 .toast-tier { font-size: 12px; font-weight: 700; color: var(--tc); }
-.toast-x {
-  position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 6px; border: 0; cursor: pointer;
-  background: rgba(255, 255, 255, .06); color: var(--muted); font-size: 16px; line-height: 1;
-}
-.toast-x:hover { color: var(--text); background: rgba(255, 255, 255, .12); }
 .toast-more {
   padding: 6px 14px; border-radius: 20px; cursor: pointer; font-size: 12px; font-weight: 700;
   background: rgba(10, 14, 22, .92); border: 1px solid var(--gold); color: var(--gold-hi);

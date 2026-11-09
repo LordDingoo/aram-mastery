@@ -397,13 +397,17 @@ function showToasts() {
     const el = document.createElement("div");
     el.className = `toast${t.level ? ` t${t.level}` : ""}`;
     el.innerHTML = `<span class="toast-icon">${achIcon(t.icon)}${t.level ? `<em>${t.level}</em>` : ""}</span>
-      <div class="toast-text"><small>Achievement låst op</small><b></b><span class="toast-tier"></span></div>
-      <button class="toast-x" aria-label="Luk">×</button>`;
+      <div class="toast-text"><small>Achievement låst op</small><b></b><span class="toast-tier"></span></div>`;
     $("b", el).textContent = t.name;
     $(".toast-tier", el).textContent = t.level ? `Level ${t.level} · ${t.tier}` : "";
-    const close = () => { el.classList.add("out"); setTimeout(() => { el.remove(); layoutToasts(); }, 400); };
-    $(".toast-x", el).addEventListener("click", e => { e.stopPropagation(); close(); });
-    el.addEventListener("click", () => { close(); setTab("achievements"); });
+    const close = () => {
+      if (el.classList.contains("out")) return;
+      el.classList.add("out"); setTimeout(() => { el.remove(); layoutToasts(); }, 400);
+    };
+    // Kør musen hen over for at fjerne den. Lille pause først, så den ikke forsvinder
+    // med det samme, hvis musen tilfældigvis står der, hvor den dukker op.
+    const born = performance.now();
+    el.addEventListener("mouseenter", () => { if (performance.now() - born > 700) close(); else setTimeout(close, 700); });
     box.appendChild(el);
   }
   save("seenToasts", { ids: [...seen].slice(-80) });
