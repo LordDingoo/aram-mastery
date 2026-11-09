@@ -1,4 +1,4 @@
-﻿"""ARAM Mastery.
+"""ARAM Mastery.
 
 Viser champions i din ARAM champ select og hvilket mastery-level du har på hver af dem,
 statistik og match history pr. champion, og kan lave tilfældige builds.
@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import webview
 
 import core
+import stats
 
 WEB_DIR = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "web")
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -49,16 +50,168 @@ class Backend:
         if self.settings.get("build_mode") in ("champ", "random"):
             source.build_mode = self.settings["build_mode"]
         self.state = {"status": "Starter...", "connected": False}
+        self.achievements = []        # seneste beregning (til siden)
+        self.toasts = []              # nyligt oplåste achievements (diskret notifikation)
+        self.ach_key = None
         threading.Thread(target=self.worker, daemon=True).start()
 
     def worker(self):
         while True:
             try:
                 st = self.source.poll()
+                self.check_achievements()
                 self.state = self.public_state(st)
             except Exception as e:
                 self.state = {"status": f"Fejl: {e}", "connected": False}
             time.sleep(core.POLL_SECONDS)
+
+    # ---- kampe og statistik
+
+    def all_matches(self):
+        """Alle gemte ARAM-kampe med skin (hvis appen så det), nyeste først."""
+        try:
+            skins = self.source.load_skins()
+        except Exception:
+            skins = {}
+        games = [dict(m, skin=skins.get(str(m["id"]))) for m in getattr(self.source, "matches", {}).values()]
+        return sorted(games, key=lambda m: -m["time"])
+
+    def mastery_levels(self):
+        return {cid: self.source.info(cid)[1] for cid in self.source.champs}
+
+    def dashboard(self):
+        games = self.all_matches()
+        out = stats.dashboard(games)
+        levels = self.mastery_levels()
+        done = sum(1 for lv in levels.values() if lv >= core.TARGET_LEVEL)
+        out["mastery"] = {"done": done, "total": len(levels), "target": core.TARGET_LEVEL}
+        try:
+            out["rerolls"] = stats.reroll_stats(self.source.champ_selects())
+        except Exception:
+            out["rerolls"] = None
+        out["firstGame"] = min((m["time"] for m in games), default=None)
+        return out
+
+    # ---- achievements
+
+    def ach_path(self):
+        puuid = getattr(self.source, "puuid", None)
+        if isinstance(self.source, core.DemoSource) or not puuid:
+            return None        # demo-data gemmes ikke
+        return os.path.join(core.DATA_DIR, f"achievements_{puuid}.json")
+
+    def check_achievements(self):
+        """Regner achievements ud igen, når kampe, mastery eller mål har ændret sig."""
+        if not self.source.champs:
+            return
+        levels = self.mastery_levels()
+        key = (getattr(self.source, "matches_rev", 0), core.TARGET_LEVEL, tuple(sorted(levels.items())))
+        if key == self.ach_key:
+            return
+        self.ach_key = key
+        path = self.ach_path()
+        if path:
+            saved = core.load_json(path)
+        else:
+            saved = getattr(self, "demo_ach", {})
+        first_run = not saved.get("initialized")
+        unlocked = dict(saved.get("unlocked", {}))
+        self.achievements, new = stats.update_achievements(
+            self.all_matches(), levels, core.TARGET_LEVEL, unlocked, int(time.time() * 1000))
+        data = {"initialized": True, "unlocked": unlocked}
+        if path:
+            if data != saved:
+                core.save_json(path, data)
+        else:
+            self.demo_ach = data
+        # Første gang appen ser achievements: lås dem op i stilhed (ingen bunke notifikationer).
+        if new and not first_run:
+            by_id = {a["id"]: a for a in self.achievements}
+            for aid in new:
+                self.toasts.append({"id": aid, "name": by_id[aid]["name"], "icon": by_id[aid]["icon"],
+                                    "ts": int(time.time() * 1000)})
+            self.toasts = self.toasts[-5:]
+
+    # ---- champ select: team-analyse og anbefalinger
+
+    def champ_select_analysis(self, st):
+        sections = dict(st.get("sections", []))
+        mine = sections.get("Din champion", []) + []
+        options = sections.get("Vælg mellem", [])
+        bench = sections.get("Bænken", [])
+        team = sections.get("Holdkammerater (kan byttes)", [])
+        my_champ = (mine or options[:1] or [None])[0]
+        current = getattr(self.source, "cs", None)
+        if current and current["rec"].get("final"):
+            my_champ = current["rec"]["final"]
+        team_ids = [c for c in [my_champ] + team if c]
+        return {"team": team_analysis([self.source.champ_class(c) for c in team_ids]),
+                "candidates": self.recommendations(list(dict.fromkeys(options + mine + bench + team)))}
+
+    def recommendations(self, cands):
+        """Personlige tal for de champions man kan få, og små anbefalingsmærker."""
+        table = stats.champ_table(self.all_matches())
+        out = {}
+        for cid in cands:
+            name, level, points, owned, until = self.source.info(cid)
+            s = table.get(cid, {"games": 0})
+            out[cid] = {"games": s["games"], "winrate": s.get("winrate"), "kda": s.get("kda"),
+                        "avgDmg": s.get("avgDmg"), "level": level, "owned": owned,
+                        "toTarget": max(0, core.TARGET_LEVEL - level), "badges": []}
+
+        def give(badge, pool, key):
+            if pool:
+                best = max(pool, key=key)
+                out[best]["badges"].append(badge)
+
+        played = [c for c in out if out[c]["games"] >= 3]
+        give("Best Win Rate", played, lambda c: (out[c]["winrate"], out[c]["games"]))
+        give("Most Played", [c for c in out if out[c]["games"] >= 1], lambda c: out[c]["games"])
+        # Mastery Priority: ejet, ikke klaret, tættest på målet
+        give("Mastery Priority", [c for c in out if out[c]["owned"] and out[c]["toTarget"] > 0],
+             lambda c: (-out[c]["toTarget"], out[c]["level"]))
+
+        def overall(c):
+            o = out[c]
+            wins = (o["winrate"] or 0) * o["games"]
+            wr = (wins + 2.5) / (o["games"] + 5)          # trækkes mod 50 % ved få kampe
+            kda_part = min((o["kda"] or 2.5) / 5, 1)
+            exp = min(o["games"] / 20, 1)
+            mastery = 1 - o["toTarget"] / max(core.TARGET_LEVEL, 1) if o["toTarget"] else 0.5
+            return .45 * wr + .25 * kda_part + .15 * exp + .15 * mastery
+        give("Best Overall", list(out), overall)
+        return out
+
+    def champ_details_extended(self, cid):
+        base = self.champ_details(cid)
+        games = base["matches"]
+        all_games = self.all_matches()
+        base["summary"] = stats.summary(games)
+        base["records"] = stats.records(games)
+        if games:
+            base["records"]["longestRun"] = stats.longest_run_with(all_games, cid)
+        base["streak"] = stats.streaks(games)
+        base["series"] = stats.series(games)
+        try:
+            sel = self.source.champ_selects().values()
+            base["rerolledAway"] = sum(r.get("rerolledAway", []).count(cid) for r in sel)
+            base["tracked"] = len(sel)
+        except Exception:
+            base["rerolledAway"], base["tracked"] = None, 0
+        return base
+
+    def match_detail(self, game_id):
+        stored = next((m for m in self.all_matches() if m["id"] == game_id), None)
+        try:
+            full = self.source.game_detail(game_id)
+        except Exception:
+            full = None
+        sel = None
+        try:
+            sel = self.source.champ_selects().get(str(game_id))
+        except Exception:
+            pass
+        return {"match": stored, "full": full, "champSelect": sel, "modes": core.MODE_NAMES}
 
     def public_state(self, st):
         ids = list(dict.fromkeys(all_ids(st)))
@@ -78,8 +231,12 @@ class Backend:
             "matchesRev": getattr(self.source, "matches_rev", 0),
             "ambient": self.ambient(),
             "favorites": self.favorites(),
+            "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,
+            "toasts": self.toasts,
+            "achievementCount": [sum(1 for a in self.achievements if a["unlocked"]), len(self.achievements)],
             "settings": self.public_settings(),
             "version": core.VERSION,
+            "dataDir": core.DATA_DIR,
         }
 
     def public_settings(self):
@@ -164,6 +321,44 @@ class Backend:
         self.state = dict(self.state, target=core.TARGET_LEVEL, settings=self.public_settings())
 
 
+def team_analysis(classes):
+    """Holdets sammensætning ud fra klientens champion-data (playstyleInfo m.m.).
+    Tallene er 0-1 (andel af det maksimale for 5 champions) og ikke en absolut sandhed."""
+    classes = [c for c in classes if c]
+    n = len(classes)
+    if not n:
+        return None
+    frontline = sum(1 for c in classes if c["durability"] >= 3 or "tank" in c["roles"])
+    ad = sum(c["damage"] * (1 if c["damageType"] == "kPhysical" else .5 if c["damageType"] == "kMixed" else 0)
+             for c in classes)
+    ap = sum(c["damage"] * (1 if c["damageType"] == "kMagic" else .5 if c["damageType"] == "kMixed" else 0)
+             for c in classes)
+    dmg_total = max(ad + ap, 1)
+    engage = sum(c["crowdControl"] for c in classes) / (3 * n)
+    utility = sum(max(c["utility"], 3 if "support" in c["roles"] else 0) for c in classes) / (3 * n)
+    tank = sum(c["durability"] for c in classes) / (3 * n)
+    advice = []
+    if frontline == 0:
+        advice.append("mangler frontline")
+    if n >= 3 and ap / dmg_total < .25:
+        advice.append("har næsten kun AD-skade (fjenden kan nøjes med armor)")
+    elif n >= 3 and ad / dmg_total < .25:
+        advice.append("har næsten kun AP-skade (fjenden kan nøjes med magic resist)")
+    if engage < .4:
+        advice.append("har lidt engage og crowd control")
+    if utility < .3:
+        advice.append("har lidt utility og heal/skjold")
+    if advice:
+        text = "Jeres hold " + (", ".join(advice[:-1]) + " og " + advice[-1] if len(advice) > 1 else advice[0]) + "."
+    else:
+        text = "Jeres hold ser balanceret ud."
+    if n < 5:
+        text += f" (Bygger på {n} af 5 champions.)"
+    return {"count": n, "frontline": frontline, "tank": round(tank, 2), "ad": round(ad / dmg_total, 2),
+            "ap": round(ap / dmg_total, 2), "engage": round(engage, 2), "utility": round(utility, 2),
+            "advice": text}
+
+
 def all_ids(st):
     ids = [cid for _, section in st.get("sections", []) for cid in section]
     return ids + st.get("overview", [])
@@ -192,7 +387,16 @@ def make_handler(backend):
                     return self.json(backend.state)
                 m = re.fullmatch(r"/api/champ/(\d+)", path)
                 if m:
-                    return self.json(backend.champ_details(int(m[1])))
+                    return self.json(backend.champ_details_extended(int(m[1])))
+                if path == "/api/dashboard":
+                    return self.json(backend.dashboard())
+                if path == "/api/matches":
+                    return self.json({"matches": backend.all_matches(), "modes": core.MODE_NAMES})
+                m = re.fullmatch(r"/api/match/(\d+)", path)
+                if m:
+                    return self.json(backend.match_detail(int(m[1])))
+                if path == "/api/achievements":
+                    return self.json({"achievements": backend.achievements})
                 m = re.fullmatch(r"/img/icon/(\d+)", path)
                 if m:
                     return self.send(backend.source.icon(int(m[1])), "image/png", cache=True)

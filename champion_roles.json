@@ -1,0 +1,4 @@
+{
+  "_info": "Rettelser til holdanalysen i champ select. Nøglen er champion-id; værdierne overskriver klientens egne (1-3): durability, crowdControl, utility, damage, damageType (kPhysical/kMagic/kMixed), roles. En fil med samme navn i %LOCALAPPDATA%\\ARAM Mastery\\ vinder over denne.",
+  "_eksempel": {"147": {"utility": 3}}
+}

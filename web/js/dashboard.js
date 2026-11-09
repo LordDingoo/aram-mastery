@@ -1,0 +1,109 @@
+// Dashboard: hurtigt overblik. Det vigtigste står øverst; rekorder og ARAM-statistik
+// er foldet sammen, så siden ikke bliver et statistik-dashboard.
+
+let dash = null, dashKey = "";
+
+async function renderDashboard(fresh) {
+  const key = `${S.matchesRev}:${S.target}`;
+  if (fresh || key !== dashKey) {
+    dashKey = key;
+    if (fresh && !dash) view.innerHTML = `<div class="empty"><div class="spinner"></div></div>`;
+    try { dash = await getJSON("/api/dashboard"); }
+    catch { dashKey = ""; return; }          // prøv igen ved næste opdatering
+    if (current !== "dashboard") return;
+    drawDashboard(fresh);
+  } else if (fresh && dash) drawDashboard(true);
+}
+
+function drawDashboard(fresh) {
+  const d = dash, s = d.summary;
+  if (!s.games) {
+    view.innerHTML = masteryBlock(d) + `<section class="glass empty-card">
+      <h3>Ingen ARAM-kampe gemt endnu</h3>
+      <p>Spil en ARAM-kamp med appen åben, så dukker dit overblik op her. Klienten giver kun de seneste ca. 20 kampe,
+      så appen gemmer selv hver kamp fra nu af.</p></section>`;
+    return;
+  }
+  const st = d.streak.current;
+  const streakText = st.type ? `${st.length} ${st.type === "win" ? (st.length === 1 ? "sejr" : "sejre") : "tab"} i træk` : "–";
+  const mp = d.mostPlayed, bp = d.bestPerforming;
+  view.innerHTML = `
+    <section class="glass hero-stats">
+      <div class="hs"><small>Kampe</small><b id="hs-games">${fmt(s.games)}</b></div>
+      <div class="hs"><small>Winrate</small><b class="${s.winrate >= .5 ? "good" : "bad"}">${pct(s.winrate)}</b></div>
+      <div class="hs"><small>Sejre · tab</small><b>${s.wins}<span class="muted"> · </span>${s.losses}</b></div>
+      <div class="hs"><small>Streak</small><b class="streak ${st.type === "win" ? "good" : "bad"}">${streakText}</b></div>
+    </section>
+    <div class="two-col">
+      ${champCard("Mest spillet", mp, mp && `${mp.games} kampe · ${pct(mp.winrate)} winrate`)}
+      ${bp ? champCard("Bedst præsterende", bp, `${pct(bp.winrate)} winrate · KDA ${dec(bp.kda, 2)}`)
+           : `<div class="glass mini-champ off"><small>Bedst præsterende</small><p class="muted">Utilgængelig, indtil du har spillet mindst 3 kampe med samme champion.</p></div>`}
+    </div>
+    ${masteryBlock(d)}
+    <div class="section-title">Seneste kampe</div>
+    ${d.recent.map((m, i) => matchRowHTML(m, i, null)).join("")}
+    <details class="glass fold" ${load("folds", {}).records ? "open" : ""} data-fold="records">
+      <summary>Personlige rekorder</summary>
+      ${recordsHTML(d.records, true)}
+    </details>
+    <details class="glass fold" ${load("folds", {}).aram ? "open" : ""} data-fold="aram">
+      <summary>ARAM-statistik</summary>
+      ${aramStatsHTML(d)}
+    </details>`;
+  $$("details[data-fold]").forEach(el => el.addEventListener("toggle", () => {
+    const f = load("folds", {}); f[el.dataset.fold] = el.open; save("folds", f);
+  }));
+  if (fresh) countUp($("#hs-games"), s.games, 900);
+  requestAnimationFrame(() => { const f = $("#dash-fill"); if (f) f.style.width = f.dataset.w; });
+}
+
+function champCard(label, c, sub) {
+  if (!c) return `<div class="glass mini-champ off"><small>${label}</small><p class="muted">Utilgængelig</p></div>`;
+  return `<div class="glass mini-champ" data-champ="${c.champ}" style="--art:url('${splash(c.champ, favSkin(c.champ))}')">
+    <small>${label}</small>
+    <div class="mc-body"><img src="${icon(c.champ)}" alt=""><div><b>${esc(champName(c.champ))}</b><span>${sub}</span></div></div>
+  </div>`;
+}
+
+function masteryBlock(d) {
+  const m = d.mastery, p = m.total ? Math.round(100 * m.done / m.total) : 0;
+  return `<section class="glass mastery-mini" data-goto="champions" title="Åbn champions">
+    <div class="mm-head"><span><b class="big-sm">${m.done}</b> / ${m.total} champions på mastery ${m.target}</span><span class="pct-sm">${p}%</span></div>
+    <div class="progress"><div class="fill" id="dash-fill" data-w="${Math.max(p, m.done ? 1.5 : 0)}%"></div></div>
+    <div class="facts"><span>Mangler <b>${m.total - m.done}</b></span></div>
+  </section>`;
+}
+
+function recordsHTML(r, withChamp) {
+  if (!r || !r.bestKda) return `<p class="muted">Ingen kampe endnu.</p>`;
+  const cell = (label, value, m) => `<div class="rec" ${m ? `data-match="${m.id}" data-tip="${esc(champName(m.champ))} · ${m.k}/${m.d}/${m.a} · ${shortDate(m.time)}"` : ""}>
+    ${withChamp && m ? `<img src="${icon(m.champ)}" alt="">` : ""}<div><small>${label}</small><b>${value}</b></div></div>`;
+  return `<div class="recs">
+    ${cell("Flest kills", r.mostKills.value, r.mostKills)}
+    ${cell("Mest skade", fmt(r.mostDamage.value), r.mostDamage)}
+    ${cell("Bedste KDA", dec(r.bestKda.value, 2), r.bestKda)}
+    ${r.mostAssists && !withChamp ? cell("Flest assists", r.mostAssists.value, r.mostAssists) : ""}
+    ${cell("Længste win streak", r.longestWinStreak, null)}
+    ${r.longestRun != null ? cell("Flest i træk med den", r.longestRun, null) : ""}
+  </div>`;
+}
+
+function aramStatsHTML(d) {
+  const r = d.rerolls;
+  const since = d.firstGame ? `Statistikken bygger på ${fmt(d.summary.games)} gemte kampe siden ${shortDate(d.firstGame)} med ${d.champions} forskellige champions.` : "";
+  if (!r) return `<p class="muted">${since}</p><p class="muted">Reroll- og bænk-statistik er utilgængelig endnu. Klienten gemmer ikke rerolls,
+    så appen registrerer dem selv under champ select fra nu af.</p>`;
+  const list = arr => arr.length ? arr.map(x => `<span class="chip" data-champ="${x.champ}"><img src="${icon(x.champ)}" alt="">${esc(champName(x.champ))} <b>${x.count}</b></span>`).join("") : `<span class="muted">Ingen endnu</span>`;
+  return `<p class="muted">${since}</p>
+    <div class="recs">
+      <div class="rec"><div><small>Champ selects registreret</small><b>${r.champSelects}</b></div></div>
+      <div class="rec"><div><small>Rerolls brugt</small><b>${r.withRerolls ? r.used : "–"}</b></div></div>
+      <div class="rec"><div><small>Rerolls pr. kamp</small><b>${r.avg == null ? "–" : dec(r.avg, 1)}</b></div></div>
+      <div class="rec"><div><small>Valgt fra bænken</small><b>${r.fromBenchCount}</b></div></div>
+    </div>
+    ${r.withRerolls ? "" : `<p class="muted small">Ingen af de registrerede champ selects tillod rerolls (fx ARAM: Mayhem), så gennemsnittet er utilgængeligt.</p>`}
+    <div class="chip-label">Oftest rerollet væk</div><div class="chips">${list(r.topRerolledAway)}</div>
+    <div class="chip-label">Oftest taget fra bænken</div><div class="chips">${list(r.topFromBench)}</div>`;
+}
+
+view.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) setTab(g.dataset.goto); });

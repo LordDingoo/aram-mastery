@@ -1,0 +1,47 @@
+// Settings: mastery-mål, vindue, random build og hvor data ligger.
+
+function renderSettings(fresh) {
+  if (!fresh) { updateSettings(); return; }
+  view.innerHTML = `
+    <section class="glass set-card">
+      <h3>Mastery-mål</h3>
+      <div class="set-row"><span>Hvilket mastery-level tæller som klaret</span>
+        <div class="stepper"><button id="st-down" aria-label="Lavere mål">−</button><b id="st-target"></b><button id="st-up" aria-label="Højere mål">+</button></div></div>
+    </section>
+    <section class="glass set-card">
+      <h3>Vindue</h3>
+      <div class="set-row"><span>Altid øverst over andre vinduer</span>
+        <label class="switch"><input type="checkbox" id="st-ontop"><i></i></label></div>
+    </section>
+    <section class="glass build-panel set-card" id="build-panel">
+      <div class="build-head"><h3>🎲 Random build</h3>
+        <label class="switch" title="Slå random build til/fra"><input type="checkbox" id="build-on"><i></i></label></div>
+      <p>Laver et tilfældigt build i champ select, viser det i loading screen og sender det til shoppen i spillet.</p>
+      <div class="build-row"><span class="muted">Items</span>
+        ${seg("build-mode", [["Passer til champion", "champ"], ["Total tilfældig", "random"]], S.settings.buildMode)}</div>
+    </section>
+    <section class="glass set-card">
+      <h3>Data</h3>
+      <p class="muted">Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger.</p>
+      <div class="set-row"><span class="muted">Mappe</span><code id="st-dir"></code></div>
+      <p class="muted small">Champion-klassificeringen til holdanalysen kan rettes i <code>champion_roles.json</code> i samme mappe.</p>
+    </section>
+    <p class="muted small center">ARAM Mastery ${esc(S.version || "")} · ikke godkendt af Riot Games</p>`;
+  $("#st-down").addEventListener("click", () => post({ target_level: S.target - 1 }));
+  $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
+  $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
+  $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
+  bindSeg("build-mode", v => post({ build_mode: v }));
+  updateSettings();
+}
+
+function updateSettings() {
+  if (!$("#st-target")) return;
+  $("#st-target").textContent = S.target;
+  $("#st-ontop").checked = !!S.settings.onTop;
+  const on = !!S.settings.buildEnabled;
+  $("#build-panel").classList.toggle("on", on);
+  $("#build-on").checked = on;
+  selSeg("build-mode", S.settings.buildMode);
+  $("#st-dir").textContent = S.dataDir || "%LOCALAPPDATA%\\ARAM Mastery";
+}

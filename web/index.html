@@ -31,14 +31,33 @@
             <button id="target-up" aria-label="Højere mål">+</button>
           </div>
         </div>
-        <label class="check"><input type="checkbox" id="ontop"><span></span>Altid øverst</label>
       </div>
     </header>
+
+    <nav id="nav" aria-label="Hovedmenu">
+      <button data-tab="live" class="live-tab" hidden><span class="live-dot"></span><span id="live-label">Champ select</span></button>
+      <button data-tab="dashboard">Dashboard</button>
+      <button data-tab="champions">Champions</button>
+      <button data-tab="achievements">Achievements <small id="ach-count"></small></button>
+      <button data-tab="history">Match History</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
 
     <main id="view"></main>
   </div>
 
   <div id="tooltip"></div>
+  <div id="toasts" aria-live="polite"></div>
+
+  <!-- app.js først: hjælperne bruges af siderne; den tegner først når data er hentet -->
   <script src="app.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/champion.js"></script>
+  <script src="js/history.js"></script>
+  <script src="js/achievements.js"></script>
+  <script src="js/live.js"></script>
+  <script src="js/settings.js"></script>
 </body>
 </html>

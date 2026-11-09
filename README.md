@@ -5,26 +5,39 @@
 <h1 align="center">ARAM Mastery</h1>
 
 <p align="center">
-  En lille app til League of Legends, der hjælper dig med at få alle champions op på dit mastery-mål i ARAM.
+  En companion-app til League of Legends, bygget til ARAM. Få overblik over dine kampe, se din udvikling og få alle champions op på dit mastery-mål.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/oversigt.png" width="270" alt="Oversigt">
-  <img src="docs/screenshots/boelge.png" width="270" alt="Splash-bølge ved hover">
-  <img src="docs/screenshots/champion.png" width="270" alt="Champion-side med statistik">
+  <img src="docs/screenshots/dashboard.png" width="270" alt="Dashboard">
+  <img src="docs/screenshots/champ-select.png" width="270" alt="Champ select med holdanalyse og anbefalinger">
+  <img src="docs/screenshots/udvikling.png" width="270" alt="Champion-udvikling">
 </p>
 
 ## Funktioner
 
-- **Mastery-oversigt.** Se hvor mange champions du har på dit mål (fx level 10), sorter og søg, og se præcis hvor mange levels hver champion mangler. Du vælger selv målet.
-- **Champ select.** Når du er i champ select, vises dine 2-3 valgmuligheder, bænken og dine holdkammeraters champions med dit mastery-level. Så kan du se, hvem der er værd at tage.
-- **Statistik og match history pr. champion.** Klik på en champion for sejrsrate, KDA, skade, bedste kamp og en liste over dine kampe med items. Hver kamp har et banner med det skin, du spillede med.
-- **Random build.** Laver et tilfældigt build (helt tilfældigt eller tilpasset din champion) i champ select, viser det i loading screen og sender det til shoppen i spillet som et item set.
-- **Lækker brugerflade.** Din mest spillede champion som baggrund, glas-effekter og en splash-bølge, når du holder musen over en champion.
+**Dashboard.** Antal kampe, winrate, sejre og tab, nuværende streak, din mest spillede og bedst præsterende champion, mastery-fremgang og dine seneste 5 kampe. Personlige rekorder og ARAM-statistik (rerolls og bænk) ligger foldet ind under.
+
+**Champions.** Mastery-oversigten med dit eget mål (fx level 10), søgning, filtre og en splash-bølge, når du holder musen over en champion. Klik på en champion for:
+- **Oversigt:** winrate, KDA, skade, varighed og personlige rekorder med championen
+- **Udvikling:** grafer over winrate over tid, KDA og skade pr. kamp, plus dine seneste sejre og tab
+- **Kampe:** alle gemte kampe med championen, med banner i det skin du brugte
+
+**Achievements.** 15 ARAM-achievements, der låses op automatisk ud fra dine kampe og dit mastery, fx Pentakill, Unstoppable (10 sejre i træk), Jack of All Trades og 100/500/1.000 kampe. Du ser fremgangen mod de låste, og datoen for de oplåste.
+
+**Match History.** Alle gemte ARAM-kampe med filter for sejr/tab og champion. Klik på en kamp for at se begge hold med alle 10 spillere, K/D/A, skade og items, og hvad der skete i champ select (rerolls og bænk).
+
+**Champ select.** Dine 2-3 valgmuligheder, bænken og holdkammeraterne med mastery-level. Derudover:
+- **Holdanalyse:** AD/AP-fordeling, frontline, engage og utility, med en kort anbefaling som "Jeres hold mangler frontline"
+- **Anbefalinger** ud fra *dine egne* tal: Best Overall, Best Win Rate, Most Played og Mastery Priority
+- **Sammenligning** af de champions, du kan få
+
+**Random build.** Laver et tilfældigt build (helt tilfældigt eller tilpasset din champion) i champ select, viser det i loading screen og sender det til shoppen i spillet som et item set.
 
 <p align="center">
-  <img src="docs/screenshots/champ-select.png" width="270" alt="Champ select">
-  <img src="docs/screenshots/random-build.png" width="270" alt="Random build i kamp">
+  <img src="docs/screenshots/champion.png" width="270" alt="Champion-side">
+  <img src="docs/screenshots/kamp.png" width="270" alt="Kampvisning">
+  <img src="docs/screenshots/achievements.png" width="270" alt="Achievements">
 </p>
 
 ## Download
@@ -38,19 +51,23 @@ Hent den nyeste `ARAM Mastery X.Y.Z.exe` under **[Releases](../../releases)** og
 
 > Windows viser måske *"Windows beskyttede din pc"*, fordi exe-filen ikke er signeret. Tryk på **Flere oplysninger** og derefter **Kør alligevel**.
 
-## Godt at vide
+## Hvor kommer tallene fra?
 
-- **Mastery efter en kamp.** Klienten opdaterer kun sine mastery-tal, når den starter. Appen læser derfor mastery-opdateringen efter hver kamp og viser de nye tal med det samme, så længe appen er åben, når kampen slutter.
-- **Match history.** Klienten giver kun dine seneste ca. 20 kampe, så appen gemmer selv hver ARAM-kamp. Historikken vokser, hver gang appen er åben.
-- **Skins.** Klienten husker ikke, hvilke skins du har brugt. Appen noterer det selv fremover. Indtil den har set dig spille en champion, bruges dit nyeste ejede skin.
-- **Hvor gemmes data.** Alt ligger lokalt i `%LOCALAPPDATA%\ARAM Mastery\`: indstillinger, gemte kampe, skins og billed-cache.
+Alt beregnes ud fra data, som League-klienten faktisk leverer. Det, der ikke findes, vises som utilgængeligt i stedet for at blive gættet.
+
+- **Kampe.** Klienten giver kun dine seneste ca. 20 kampe, så appen gemmer selv hver ARAM-kamp. Statistik, grafer og achievements bygger på de gemte kampe og bliver mere præcise, jo længere appen har været i brug.
+- **Kampdetaljer** (alle 10 spillere) hentes fra klienten, når du åbner en kamp.
+- **Mastery efter en kamp.** Klienten opdaterer kun sine mastery-tal, når den starter. Appen læser derfor mastery-opdateringen efter hver kamp og viser de nye tal med det samme.
+- **Skins, rerolls og bænk-valg.** Klienten gemmer ikke, hvilket skin du brugte, eller hvad der skete i champ select. Appen registrerer det selv fra den version, hvor funktionen kom, og frem. Indtil den har set dig spille en champion, bruges dit nyeste ejede skin.
+- **Holdanalysen** bygger på klientens egne champion-data (roller, AD/AP og spillestil). Den er vejledende og kan rettes i `champion_roles.json`.
+- **Data** ligger lokalt i `%LOCALAPPDATA%\ARAM Mastery\`. Ingen cloud og ingen eksterne statistik-tjenester.
 
 ## Kør fra kildekoden
 
 ```bash
 pip install -r requirements.txt
 python aram_mastery.py                  # med den rigtige klient
-python aram_mastery.py --demo --lobby   # falske data: oversigt
+python aram_mastery.py --demo --lobby   # falske data: dashboard og oversigt
 python aram_mastery.py --demo           # falske data: champ select
 python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ```
@@ -58,7 +75,7 @@ python aram_mastery.py --demo --ingame  # falske data: random build i kamp
 ### Byg exe-filen
 
 ```bash
-pyinstaller --onefile --noconsole --name "ARAM Mastery 1.4.4" --icon assets/icon.ico --add-data "web;web" aram_mastery.py
+pyinstaller --onefile --noconsole --name "ARAM Mastery 2.0.0" --icon assets/icon.ico --add-data "web;web" --add-data "champion_roles.json;." aram_mastery.py
 ```
 
 Versionsnummeret står i `VERSION` i `core.py`.
@@ -67,10 +84,14 @@ Versionsnummeret står i `VERSION` i `core.py`.
 
 | Fil / mappe | Indhold |
 |---|---|
-| `core.py` | Alt der snakker med League-klienten: mastery, champ select, match history, skins og random builds |
-| `aram_mastery.py` | Vinduet (pywebview) og en lille lokal server på 127.0.0.1, der giver siden data og billeder |
-| `web/` | Brugerfladen: `index.html`, `style.css`, `app.js` og skrifttypen Cinzel |
+| `core.py` | Alt der snakker med League-klienten: mastery, champ select, match history, skins, rerolls, kampdetaljer og random builds |
+| `stats.py` | Statistik, rekorder, streaks, reroll-statistik og achievements, beregnet ud fra de gemte kampe |
+| `aram_mastery.py` | Vinduet (pywebview), en lille lokal server på 127.0.0.1, holdanalyse og anbefalinger |
+| `web/` | Brugerfladen: `index.html`, `style.css`, `app.js` (kerne og navigation) og `js/` (én fil pr. side) |
+| `champion_roles.json` | Lokale rettelser til holdanalysens champion-klassificering |
 | `assets/` | App-ikonet og scriptet der laver det (`make_icon.py`) |
+
+Version 1 (1.4.4) ligger på grenen `version-1`.
 
 ## Juridisk
 

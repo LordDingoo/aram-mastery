@@ -17,7 +17,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "1.4.4"
+VERSION = "2.0.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -49,6 +49,18 @@ def save_json(path, data):
             json.dump(data, f)
     except OSError:
         pass
+
+
+APP_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+def role_overrides():
+    """Lokale rettelser af champion-klassificeringen: {"championId": {"durability": 3, ...}}."""
+    out = {}
+    for path in (os.path.join(APP_DIR, "champion_roles.json"), os.path.join(DATA_DIR, "champion_roles.json")):
+        data = load_json(path)
+        out.update({k: v for k, v in data.items() if not k.startswith("_")})
+    return out
 
 
 def load_settings():
@@ -430,6 +442,8 @@ class LiveSource:
         # Hent mastery med det samme når fasen skifter (fx når kampen slutter), i stedet
         # for at vente på næste faste opdatering.
         if phase != getattr(self, "last_phase", None):
+            if phase == "ChampSelect":
+                self.cs = None            # ny champ select: start en ny registrering
             self.last_phase = phase
             self.mastery_time = 0
             self.match_time = 0
@@ -472,6 +486,10 @@ class LiveSource:
         # "Din champion" vises kun ved siden af, hvis den ikke er en af valgmulighederne
         # (fx efter et bytte), så den samme champ ikke står to gange.
         options = self.subset_options(session)
+        try:
+            self.track_champ_select(session, me_cell, options, bench)
+        except Exception:
+            pass
         sections = [("Vælg mellem", options)] if options else []
         sections += [("Din champion", [c for c in mine if c not in options]),
                      ("Bænken", bench), ("Holdkammerater (kan byttes)", team)]
@@ -557,6 +575,7 @@ class LiveSource:
                 skin = p["championId"] * 1000 + (p.get("selectedSkinIndex") or 0)
                 self.remember_skin(game["gameId"], skin)
                 self.current_skin = skin
+                self.rekey_champ_select(game["gameId"])
 
     def champ_data(self, champ_id):
         cache = self.__dict__.setdefault("champ_cache", {})
@@ -628,6 +647,125 @@ class LiveSource:
             if m["skin"]:
                 counts[m["skin"]] = counts.get(m["skin"], 0) + 1
         return max(counts, key=counts.get) if counts else None
+
+    # ---- champ select-registrering (rerolls, bænk)
+    #
+    # Klienten gemmer ikke rerolls i match history, så appen noterer selv under champ
+    # select: hvilken champion man startede med, hvor mange rerolls der blev brugt,
+    # hvilke champions der blev rerollet væk, og hvilke der blev taget fra bænken.
+    # Gemmes pr. gameId i champselect_<puuid>.json (en ny fil - de gamle røres ikke).
+
+    def champ_selects(self):
+        path = os.path.join(DATA_DIR, f"champselect_{getattr(self, 'puuid', None)}.json")
+        if getattr(self, "cs_path", None) != path:
+            self.cs_path = path
+            self.cs_data = load_json(path)
+        return self.cs_data
+
+    def track_champ_select(self, session, me_cell, options, bench):
+        if not getattr(self, "puuid", None):
+            return
+        me = next((p for p in session.get("myTeam", []) if p.get("cellId") == me_cell), None)
+        champ = (me or {}).get("championId") or 0
+        rerolls_left = session.get("rerollsRemaining")
+        cs = getattr(self, "cs", None)
+        if cs is None:
+            key = str(session.get("gameId") or f"cs-{int(time.time() * 1000)}")
+            cs = self.cs = {"key": key, "prevChamp": 0, "prevBench": [], "prevRerolls": rerolls_left,
+                            "rec": {"time": int(time.time() * 1000), "start": 0, "final": 0,
+                                    "allowReroll": bool(session.get("allowRerolling")),
+                                    "rerollsStart": rerolls_left, "rerolls": 0,
+                                    "rerolledAway": [], "fromBench": [], "options": []}}
+        rec = cs["rec"]
+        if session.get("gameId") and cs["key"].startswith("cs-"):
+            self._move_cs_key(cs["key"], str(session["gameId"]))
+        if champ and not rec["start"]:
+            rec["start"] = champ
+        prev = cs["prevChamp"]
+        if champ and prev and champ != prev:
+            used = (cs["prevRerolls"] or 0) - (rerolls_left or 0)
+            if cs["prevRerolls"] is not None and rerolls_left is not None and used > 0:
+                rec["rerolledAway"].append(prev)
+            elif champ in cs["prevBench"]:
+                rec["fromBench"].append(champ)
+        if rec["rerollsStart"] is not None and rerolls_left is not None:
+            rec["rerolls"] = max(rec["rerolls"], rec["rerollsStart"] - rerolls_left)
+        if champ:
+            rec["final"] = champ
+        if options:
+            rec["options"] = options
+        cs.update(prevChamp=champ or prev, prevBench=list(bench), prevRerolls=rerolls_left)
+        data = self.champ_selects()
+        if data.get(cs["key"]) != rec:
+            self.cs_data = dict(data, **{cs["key"]: dict(rec)})
+            save_json(self.cs_path, self.cs_data)
+
+    def _move_cs_key(self, old, new):
+        data = self.champ_selects()
+        if old in data:
+            data = dict(data)
+            data[new] = data.pop(old)
+            self.cs_data = data
+            save_json(self.cs_path, data)
+        if getattr(self, "cs", None) and self.cs["key"] == old:
+            self.cs["key"] = new
+
+    def rekey_champ_select(self, game_id):
+        cs = getattr(self, "cs", None)
+        if cs and cs["key"].startswith("cs-"):
+            self._move_cs_key(cs["key"], str(game_id))
+
+    # ---- champion-klassificering (team-analyse)
+    #
+    # Bygger på klientens egne data: roller, AD/AP og playstyleInfo (holdbarhed, crowd
+    # control, utility, skade, 1-3). Kan rettes lokalt i champion_roles.json - enten den
+    # der følger med appen eller en i %LOCALAPPDATA%\ARAM Mastery\ (den vinder).
+
+    def champ_class(self, champ_id):
+        cache = self.__dict__.setdefault("class_cache", {})
+        if champ_id in cache:
+            return cache[champ_id]
+        try:
+            data = self.champ_data(champ_id)
+        except Exception:
+            return None
+        ps = data.get("playstyleInfo") or {}
+        info = {"roles": data.get("roles", []),
+                "damageType": (data.get("tacticalInfo") or {}).get("damageType", "kMixed"),
+                "durability": ps.get("durability", 0), "crowdControl": ps.get("crowdControl", 0),
+                "utility": ps.get("utility", 0), "damage": ps.get("damage", 0)}
+        info.update(role_overrides().get(str(champ_id), {}))
+        cache[champ_id] = info
+        return info
+
+    # ---- kampdetaljer (alle 10 spillere), hentes når man åbner en kamp
+
+    def game_detail(self, game_id):
+        cache = self.__dict__.setdefault("game_cache", {})
+        if game_id in cache:
+            return cache[game_id]
+        g = self.lcu.get(f"/lol-match-history/v1/games/{game_id}")
+        names = {}
+        for pi in g.get("participantIdentities", []):
+            pl = pi.get("player", {})
+            names[pi["participantId"]] = (pl.get("gameName") or pl.get("summonerName") or "",
+                                          pl.get("tagLine") or "", pl.get("puuid"))
+        players = []
+        for p in g.get("participants", []):
+            st = p.get("stats", {})
+            name, tag, puuid = names.get(p["participantId"], ("", "", None))
+            players.append({
+                "champ": p["championId"], "team": p["teamId"], "name": name, "tag": tag,
+                "me": puuid == getattr(self, "puuid", None), "win": bool(st.get("win")),
+                "k": st.get("kills", 0), "d": st.get("deaths", 0), "a": st.get("assists", 0),
+                "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
+                "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0),
+                "lvl": st.get("champLevel", 0), "items": [st.get(f"item{i}", 0) for i in range(7)],
+            })
+        out = {"gameId": game_id, "duration": g.get("gameDuration", 0), "mode": g.get("gameMode"),
+               "time": g.get("gameCreation"), "players": players}
+        cache[game_id] = out
+        return out
 
     def subset_options(self, session):
         """De champions man kan vælge imellem (tom liste i tilstande uden det)."""
@@ -810,28 +948,70 @@ class DemoSource(LiveSource):
         return {}
 
     def sync_matches(self, force=False):
-        """Falske kampe til demoen (samme tal hver gang)."""
+        """Falske kampe til demoen (samme tal hver gang): 160 kampe over 10 champions med
+        forskellige styrker, så dashboard, grafer og achievements har noget at vise."""
         if getattr(self, "matches", None):
             return
         import random
         rnd = random.Random(7)
         items = [3031, 3089, 3157, 6672, 3071, 3053, 3111, 3006, 3020, 3135, 6653, 3046]
+        # champion -> (vægt for hvor ofte den spilles, sejrschance)
+        pool = {22: (8, .6), 99: (5, .55), 157: (4, .45), 1: (3, .62), 103: (3, .5),
+                86: (2, .58), 412: (2, .4), 64: (1, .5), 51: (1, .65), 10: (1, .35)}
+        champs, weights = list(pool), [w for w, _ in pool.values()]
         self.matches, now = {}, 1794169513719
-        for n in range(40):
-            k, d, a = rnd.randint(2, 25), rnd.randint(3, 16), rnd.randint(5, 35)
+        for n in range(160):
+            c = rnd.choices(champs, weights)[0]
+            win = rnd.random() < pool[c][1]
+            k, d, a = rnd.randint(2, 22) + (4 if win else 0), rnd.randint(3, 15) + (0 if win else 3), rnd.randint(5, 35)
             self.matches[str(n)] = {
-                "id": n, "champ": rnd.choice([22, 22, 99, 157, 1, 103]), "time": now - n * 9e6,
-                "dur": rnd.randint(900, 1600), "mode": rnd.choice(["KIWI", "ARAM"]), "map": 12,
-                "win": rnd.random() < 0.55, "k": k, "d": d, "a": a,
-                "dmg": rnd.randint(12000, 60000), "taken": rnd.randint(15000, 50000),
+                "id": n + 1, "champ": c, "time": int(now - n * 4.3e7),
+                "dur": rnd.randint(900, 1600), "mode": rnd.choice(["KIWI", "ARAM", "ARAM"]), "map": 12,
+                "win": win, "k": k, "d": d, "a": a,
+                "dmg": rnd.randint(14000, 62000) + (8000 if win else 0), "taken": rnd.randint(15000, 50000),
                 "heal": rnd.randint(2000, 20000), "gold": rnd.randint(9000, 20000),
                 "lvl": rnd.randint(14, 18), "items": rnd.sample(items, 6) + [0],
                 "double": rnd.randint(0, 3), "triple": rnd.randint(0, 1),
-                "quadra": int(rnd.random() < 0.1), "penta": int(rnd.random() < 0.03)}
-        # Nogle kampe med skins, så bannerne kan ses (resten bruger standard-skin).
-        self.skins = {str(n): m["champ"] * 1000 + rnd.choice([0, 1, 1, 2, 3])
-                      for n, m in ((int(k), v) for k, v in self.matches.items()) if n % 4}
+                "quadra": int(rnd.random() < 0.08), "penta": int(rnd.random() < 0.02)}
+        # Skins på 3 af 4 kampe, så bannerne kan ses (resten bruger standard-skin).
+        self.skins = {str(m["id"]): m["champ"] * 1000 + rnd.choice([0, 1, 1, 2, 3])
+                      for m in self.matches.values() if m["id"] % 4}
+        # Champ select-registreringer med rerolls og bænk-valg for de seneste 40 kampe
+        bench_pool = [86, 238, 64, 10, 11, 12, 13, 14, 157, 99]
+        self.cs_data = {}
+        for m in sorted(self.matches.values(), key=lambda m: -m["time"])[:40]:
+            rr = rnd.choice([0, 0, 1, 1, 2])
+            away = rnd.sample(bench_pool, rr)
+            bench = [m["champ"]] if rnd.random() < .3 else []
+            self.cs_data[str(m["id"])] = {"time": m["time"] - 120000, "start": (away or [m["champ"]])[0],
+                                          "final": m["champ"], "allowReroll": m["mode"] == "ARAM",
+                                          "rerollsStart": 2, "rerolls": rr if m["mode"] == "ARAM" else 0,
+                                          "rerolledAway": away if m["mode"] == "ARAM" else [],
+                                          "fromBench": bench, "options": []}
         self.matches_rev = 1
+
+    def champ_selects(self):
+        return getattr(self, "cs_data", {})
+
+    def game_detail(self, game_id):
+        """Falske detaljer: din egen række fra den gemte kamp + 9 tilfældige spillere."""
+        import random
+        m = next(x for x in self.matches.values() if x["id"] == game_id)
+        rnd = random.Random(game_id)
+        others = rnd.sample([c for c in self.champs if c != m["champ"]], 9)
+        names = ["Poro Enjoyer", "Snowball King", "Bridge Troll", "Abyss Walker", "Frost Bite",
+                 "Mayhem Max", "Ice Queen", "Kite Runner", "Nexus Ninja"]
+        players = [{"champ": m["champ"], "team": 100, "name": "Dig", "tag": "DEMO", "me": True, "win": m["win"],
+                    **{k: m[k] for k in ("k", "d", "a", "dmg", "taken", "heal", "gold", "lvl", "items")}}]
+        for i, c in enumerate(others):
+            team = 100 if i < 4 else 200
+            players.append({"champ": c, "team": team, "name": names[i], "tag": "EUW", "me": False,
+                            "win": m["win"] if team == 100 else not m["win"],
+                            "k": rnd.randint(2, 20), "d": rnd.randint(3, 16), "a": rnd.randint(5, 30),
+                            "dmg": rnd.randint(12000, 60000), "taken": rnd.randint(15000, 50000),
+                            "heal": rnd.randint(2000, 20000), "gold": rnd.randint(9000, 19000),
+                            "lvl": rnd.randint(14, 18), "items": rnd.sample([3031, 3089, 3157, 6672, 3071, 3053, 3111, 3006], 6) + [0]})
+        return {"gameId": game_id, "duration": m["dur"], "mode": m["mode"], "time": m["time"], "players": players}
 
     def poll(self):
         self.sync_matches()
