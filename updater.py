@@ -55,6 +55,7 @@ class Updater:
             return
 
         def loop():
+            self.cleanup()
             while True:
                 self.check()
                 time.sleep(CHECK_EVERY)
@@ -82,6 +83,33 @@ class Updater:
                     self.state = "available"
                 return "available"
         return "latest"
+
+    # ---- oprydning
+
+    def cleanup(self, folder=None):
+        """Sletter hentede installere, der er installeret nu (samme eller ældre version end den,
+        der kører), og halvt hentede .part-filer. Fjerner mappen, hvis den bliver tom.
+        Ligger en installer stadig og kører (låst fil), springes den over til næste opstart."""
+        folder = folder or os.path.join(tempfile.gettempdir(), "ARAM Mastery Update")
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return 0
+        removed = 0
+        for name in names:
+            m = re.match(r"^ARAM Mastery Setup (\d+\.\d+\.\d+)\.exe(\.part)?$", name)
+            if not m or (not m.group(2) and version_tuple(m.group(1)) > version_tuple(self.current)):
+                continue
+            try:
+                os.remove(os.path.join(folder, name))
+                removed += 1
+            except OSError:
+                pass
+        try:
+            os.rmdir(folder)          # kun hvis den er tom
+        except OSError:
+            pass
+        return removed
 
     # ---- hent og installer
 

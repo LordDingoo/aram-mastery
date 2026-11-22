@@ -4,6 +4,9 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "2.8.2", date: "2026-11-22",
+    da: ["Oprydning efter opdatering", ["Appen sletter selv de installere, den har hentet til opdateringer, når de er installeret. Gamle installere bliver også ryddet op."]],
+    en: ["Cleanup after updating", ["The app deletes the installers it downloaded for updates once they're installed. Old installers are cleaned up too."]] },
   { v: "2.8.1", date: "2026-11-22",
     da: ["Rettelse", ["Scrollbaren i patch notes passer nu til resten af appen."]],
     en: ["Fix", ["The scrollbar in patch notes now matches the rest of the app."]] },
