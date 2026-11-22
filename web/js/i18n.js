@@ -118,7 +118,11 @@ const EXACT = {
   "kunne ikke hente items til random build": "couldn't load items for random build",
   "Kræver S-": "Requires S-",
   // opdatering
-  "Opdater": "Update", "Prøv igen": "Try again",
+  "Opdater": "Update", "Prøv igen": "Try again", "Opdatering": "Updates", "Søg efter opdatering": "Check for updates",
+  "Appen tjekker selv hver halve time": "The app checks by itself every half hour", "Søger...": "Checking...",
+  "Kunne ikke kontakte GitHub - prøv igen senere": "Couldn't reach GitHub - try again later",
+  "Du har den nyeste version": "You have the latest version",
+  "Opdatering virker kun i den installerede app": "Updates only work in the installed app",
   "Installerer - appen lukker og starter igen om lidt": "Installing - the app will close and restart in a moment",
   // holdråd (backend)
   "Jeres hold ser balanceret ud.": "Your team looks balanced.",
@@ -153,6 +157,8 @@ const RULES = [
   [/^Fejl: (.+)$/, "Error: $1"],
   [/^Kræver (\d+)× S-$/, "Requires $1× S-"],
   [/^ARAM Mastery (\d+\.\d+\.\d+) er klar$/, "ARAM Mastery $1 is ready"],
+  [/^Du har version (\d+\.\d+\.\d+)$/, "You have version $1"],
+  [/^Version (\d+\.\d+\.\d+) er klar - se bjælken øverst$/, "Version $1 is ready - see the bar at the top"],
   [/^Henter ARAM Mastery (\d+\.\d+\.\d+)\.\.\.$/, "Downloading ARAM Mastery $1..."],
   [/^Kunne ikke hente opdateringen \((.*)\)$/, "Couldn't download the update ($1)"],
   [/^Kunne ikke starte installeren \((.*)\)$/, "Couldn't start the installer ($1)"],

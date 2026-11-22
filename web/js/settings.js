@@ -33,6 +33,11 @@ function renderSettings(fresh) {
         ${seg("build-mode", [["Passer til champion", "champ"], ["Total tilfældig", "random"]], S.settings.buildMode)}</div>
     </section>
     <section class="glass set-card">
+      <h3>Opdatering</h3>
+      <div class="set-row"><span>Du har version ${esc(S.version || "")}<br><span class="muted small" id="st-upd-msg">Appen tjekker selv hver halve time</span></span>
+        <button class="ghost-btn" id="st-upd">Søg efter opdatering</button></div>
+    </section>
+    <section class="glass set-card">
       <h3>Data</h3>
       <p class="muted">Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger.</p>
       <div class="set-row"><span class="muted">Mappe</span><code id="st-dir"></code></div>
@@ -47,12 +52,31 @@ function renderSettings(fresh) {
   bindSeg("build-mode", v => post({ build_mode: v }));
   $("#st-sound").checked = ui.sound === true;
   $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); });
+  $("#st-upd").addEventListener("click", checkForUpdate);
   $("#st-test-cel").addEventListener("click", () => {
     const owned = S.overview.filter(id => champ(id) && champ(id).owned && champ(id).level > 0);
     const id = owned[Math.floor(Math.random() * owned.length)] || S.overview[0];
     testCelebrate(id, champ(id).level, champ(id).level >= S.target);
   });
   updateSettings();
+}
+
+async function checkForUpdate() {
+  const btn = $("#st-upd"), msg = $("#st-upd-msg");
+  btn.disabled = true;
+  msg.textContent = "Søger...";
+  let r = null;
+  try {
+    const res = await fetch("/api/update-check", { method: "POST", headers: { "X-Token": TOKEN } });
+    if (res.ok) r = await res.json();
+  } catch {}
+  if (!$("#st-upd")) return;               // siden er skiftet imens
+  btn.disabled = false;
+  if (r && r.update) { S.update = r.update; updateBar(); }
+  msg.textContent = !r || r.result === "error" ? "Kunne ikke kontakte GitHub - prøv igen senere"
+    : r.result === "available" ? `Version ${r.update.version} er klar - se bjælken øverst`
+    : r.result === "disabled" ? "Opdatering virker kun i den installerede app"
+    : "Du har den nyeste version";
 }
 
 function updateSettings() {

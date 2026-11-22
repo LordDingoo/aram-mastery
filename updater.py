@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 
 # Offentligt repo kun med installere - selve kildekoden ligger i et privat repo, som appen
@@ -22,6 +23,7 @@ import urllib.request
 RELEASES_URL = "https://api.github.com/repos/LordDingoo/aram-mastery-releases/releases/latest"
 ASSET_RE = re.compile(r"^ARAM[ .]Mastery[ .]Setup[ .](\d+\.\d+\.\d+)\.exe$")
 INSTALLER_ARGS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE"
+CHECK_EVERY = 30 * 60   # sekunder - så en åben app også opdager en ny version
 
 
 def version_tuple(v):
@@ -48,23 +50,38 @@ class Updater:
     # ---- tjek
 
     def check_async(self):
-        if self.enabled:
-            threading.Thread(target=self.check, daemon=True).start()
+        """Tjekker nu og derefter hvert CHECK_EVERY sekund, mens appen er åben."""
+        if not self.enabled:
+            return
+
+        def loop():
+            while True:
+                self.check()
+                time.sleep(CHECK_EVERY)
+        threading.Thread(target=loop, daemon=True).start()
 
     def check(self):
+        """Spørger GitHub. Returnerer "available", "latest" eller "error" (til knappen i
+        Indstillinger). Rører ikke en opdatering, der allerede er i gang."""
+        if not self.enabled:
+            return "disabled"
+        if self.state in ("downloading", "installing"):
+            return "available"
         try:
             with _get(self.url) as r:
                 rel = json.loads(r.read())
         except Exception:
-            return                # ingen net / GitHub nede: prøv igen næste gang appen starter
+            return "error"        # ingen net / GitHub nede: prøv igen ved næste tjek
         if rel.get("draft") or rel.get("prerelease"):
-            return
+            return "latest"
         for a in rel.get("assets", []):
             m = ASSET_RE.match(a.get("name", ""))
             if m and version_tuple(m.group(1)) > version_tuple(self.current):
                 self.info = {"version": m.group(1), "url": a["browser_download_url"], "size": int(a.get("size") or 0)}
-                self.state = "available"
-                return
+                if self.state != "error":
+                    self.state = "available"
+                return "available"
+        return "latest"
 
     # ---- hent og installer
 

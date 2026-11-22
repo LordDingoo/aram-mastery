@@ -599,8 +599,11 @@ def make_handler(backend):
             self.send(b"not found", "text/plain", code=404)
 
         def do_POST(self):
-            if self.path not in ("/api/settings", "/api/update") or self.headers.get("X-Token") != backend.token:
+            if self.path not in ("/api/settings", "/api/update", "/api/update-check")                     or self.headers.get("X-Token") != backend.token:
                 return self.send(b"forbidden", "text/plain", code=403)
+            if self.path == "/api/update-check":
+                result = backend.updater.check()
+                return self.json({"result": result, "update": backend.updater.public(), "version": core.VERSION})
             if self.path == "/api/update":
                 backend.updater.start(backend.quit_for_update)
                 return self.json({"update": backend.updater.public()})
