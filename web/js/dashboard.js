@@ -82,7 +82,7 @@ function matesHTML(d) {
   const note = pending ? `<p class="muted small mates-note">Henter holdkammerater fra ${pending} ${pending === 1 ? "kamp" : "kampe"}...</p>` : "";
   if (!list.length) {
     return `<div class="section-title">Spillet med</div>
-      <section class="glass mates"><p class="muted mates-empty">${pending ? "" : "Ingen endnu. Folk, du har spillet mindst 3 kampe med på samme hold, dukker op her."}</p>${note}</section>`;
+      <section class="glass mates"><p class="muted mates-empty">${pending ? "" : "Ingen endnu. Folk, du har spillet mindst 3 kampe med på samme hold, og som har været med i dine seneste 25 kampe, dukker op her."}</p>${note}</section>`;
   }
   const shown = matesAll ? list : list.slice(0, MATES_SHOWN);
   const hue = s => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);

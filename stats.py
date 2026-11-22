@@ -137,22 +137,25 @@ def dashboard(games):
     }
 
 
-def teammates(games, mates, min_games=3):
-    """Folk man har haft på holdet i mindst min_games af de gemte kampe.
+def teammates(games, mates, min_games=3, recent=25):
+    """Folk man har haft på holdet i mindst min_games af de gemte kampe - og mindst én gang
+    blandt ens seneste `recent` kampe (ellers skjules de). Tallene tæller alle kampe sammen.
     mates: {gameId: [{puuid, name, tag}]} (se core.LiveSource.sync_mates).
     Navnet er det nyeste, personen havde (Riot ID kan skiftes)."""
     rows = {}
-    for m in chrono(games):
+    ordered = chrono(games)
+    cutoff = len(ordered) - recent        # kampe med index >= cutoff er de seneste `recent`
+    for n, m in enumerate(ordered):
         for p in mates.get(str(m["id"]), []):
             r = rows.setdefault(p["puuid"], {"games": 0, "wins": 0, "champs": {}})
-            r.update(name=p.get("name", ""), tag=p.get("tag", ""), last=m["time"])
+            r.update(name=p.get("name", ""), tag=p.get("tag", ""), last=m["time"], lastIndex=n)
             r["games"] += 1
             r["wins"] += int(bool(m["win"]))
             if p.get("champ"):
                 r["champs"][p["champ"]] = r["champs"].get(p["champ"], 0) + 1
     out = []
     for r in rows.values():
-        if r["games"] < min_games:
+        if r["games"] < min_games or r.pop("lastIndex") < cutoff:
             continue
         champs = r.pop("champs")
         # Mest spillede champion med dig (0 hvis kampene er hentet uden champion).
