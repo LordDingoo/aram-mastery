@@ -17,7 +17,9 @@ import tempfile
 import threading
 import urllib.request
 
-RELEASES_URL = "https://api.github.com/repos/LordDingoo/aram-mastery/releases/latest"
+# Offentligt repo kun med installere - selve kildekoden ligger i et privat repo, som appen
+# ikke kan læse uden login.
+RELEASES_URL = "https://api.github.com/repos/LordDingoo/aram-mastery-releases/releases/latest"
 ASSET_RE = re.compile(r"^ARAM[ .]Mastery[ .]Setup[ .](\d+\.\d+\.\d+)\.exe$")
 INSTALLER_ARGS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE"
 
