@@ -4,6 +4,9 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "2.8.1", date: "2026-11-22",
+    da: ["Rettelse", ["Scrollbaren i patch notes passer nu til resten af appen."]],
+    en: ["Fix", ["The scrollbar in patch notes now matches the rest of the app."]] },
   { v: "2.8.0", date: "2026-11-22",
     da: ["Patch notes", ["Se alle ændringer i appen under Indstillinger → Patch notes, helt tilbage til den første version."]],
     en: ["Patch notes", ["See every change in the app under Settings → Patch notes, all the way back to the first version."]] },

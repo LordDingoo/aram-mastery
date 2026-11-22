@@ -1154,3 +1154,12 @@ html[lang="en"] .pn-da, html:not([lang="en"]) .pn-en { display: none; }
 .pn-date { margin-left: auto; font-size: 11px; color: var(--muted); }
 .pn-item ul { margin: 6px 0 0; padding-left: 17px; font-size: 12.5px; color: #c4cad6; line-height: 1.5; }
 .pn-item li::marker { color: var(--gold); }
+/* Scrollbar i patch notes: tynd, mørk skinne og guld-greb, der matcher vinduet */
+.pn-list::-webkit-scrollbar { width: 10px; }
+.pn-list::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+.pn-list::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--gold), var(--gold-lo)); border-radius: 6px;
+  border: 3px solid transparent; background-clip: padding-box; min-height: 40px;
+}
+.pn-list::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); background-clip: padding-box; border: 3px solid transparent; }
+.pn-list::-webkit-scrollbar-button { display: none; height: 0; }
