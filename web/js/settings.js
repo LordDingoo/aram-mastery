@@ -38,6 +38,11 @@ function renderSettings(fresh) {
         <button class="ghost-btn" id="st-upd">Søg efter opdatering</button></div>
     </section>
     <section class="glass set-card">
+      <h3>Patch notes</h3>
+      <div class="set-row"><span class="muted">Alle ændringer i appen, nyeste først</span>
+        <button class="ghost-btn" id="st-pn">Se patch notes</button></div>
+    </section>
+    <section class="glass set-card">
       <h3>Data</h3>
       <p class="muted">Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger.</p>
       <div class="set-row"><span class="muted">Mappe</span><code id="st-dir"></code></div>
@@ -53,6 +58,7 @@ function renderSettings(fresh) {
   $("#st-sound").checked = ui.sound === true;
   $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); });
   $("#st-upd").addEventListener("click", checkForUpdate);
+  $("#st-pn").addEventListener("click", openPatchNotes);
   $("#st-test-cel").addEventListener("click", () => {
     const owned = S.overview.filter(id => champ(id) && champ(id).owned && champ(id).level > 0);
     const id = owned[Math.floor(Math.random() * owned.length)] || S.overview[0];

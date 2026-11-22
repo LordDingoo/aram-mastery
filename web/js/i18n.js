@@ -127,7 +127,7 @@ const EXACT = {
   // holdråd (backend)
   "Jeres hold ser balanceret ud.": "Your team looks balanced.",
   // Spillet med + CS i kampen
-  "Spillet med": "Played with", "Bedste duo": "Best duo", "Værste duo": "Worst duo", "Vis færre": "Show fewer",
+  "Spillet med": "Played with", "Bedste duo": "Best duo", "Se patch notes": "View patch notes", "Alle ændringer i appen, nyeste først": "Every change in the app, newest first", "Værste duo": "Worst duo", "Vis færre": "Show fewer",
   "Ingen endnu. Folk, du har spillet mindst 3 kampe med på samme hold, og som har været med i dine seneste 25 kampe, dukker op her.": "No one yet. People you've played at least 3 games with on the same team, who have been in your last 25 games, will show up here.",
   "Riot sender kun minion-tallet i spring af 10 under kampen. Det præcise tal kommer efter kampen.": "Riot only sends the minion count in steps of 10 during the game. The exact number comes after the game.",
 };
@@ -277,13 +277,18 @@ function trText(s) {
 const ORIG = new WeakMap(), SET = new WeakMap();
 const ATTRS = ["data-tip", "title", "placeholder", "aria-label"];
 
+// Elementer med data-notr (fx patch notes, der selv har begge sprog) oversættes ikke.
+const skipTr = el => !!(el && el.closest && el.closest("[data-notr]"));
+
 function trNode(node) {
+  if (skipTr(node.parentElement)) return;
   if (SET.get(node) !== node.data) ORIG.set(node, node.data);          // ny original tekst
   const out = LANG === "en" ? trText(ORIG.get(node)) : ORIG.get(node);
   if (node.data !== out) node.data = out;
   SET.set(node, node.data);
 }
 function trEl(el) {
+  if (skipTr(el)) return;
   let o = ORIG.get(el); if (!o) { o = {}; ORIG.set(el, o); }
   let st = SET.get(el); if (!st) { st = {}; SET.set(el, st); }
   for (const a of ATTRS) {

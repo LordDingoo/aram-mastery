@@ -1,0 +1,172 @@
+// Patch notes til Indstillinger → "Se patch notes". Nyeste øverst.
+// Hver version har dansk og engelsk tekst; begge ligger i siden, og CSS viser den rigtige
+// (html[lang]). Elementerne har data-notr, så oversætteren i i18n.js lader dem være.
+// Husk: ny version = ny post øverst her.
+
+const PATCH_NOTES = [
+  { v: "2.8.0", date: "2026-11-22",
+    da: ["Patch notes", ["Se alle ændringer i appen under Indstillinger → Patch notes, helt tilbage til den første version."]],
+    en: ["Patch notes", ["See every change in the app under Settings → Patch notes, all the way back to the first version."]] },
+  { v: "2.7.3", date: "2026-11-22",
+    da: ["Kun aktive makkere", ["\"Spillet med\" og bedste/værste duo viser kun folk, du har haft på holdet mindst én gang i dine seneste 25 kampe. Tallene tæller stadig alle jeres kampe sammen."]],
+    en: ["Only active teammates", ["\"Played with\" and best/worst duo only show people who have been on your team at least once in your last 25 games. The stats still count all your games together."]] },
+  { v: "2.7.2", date: "2026-11-22",
+    da: ["Bedste og værste duo", ["To nye kort på dashboardet: den person, du har højest winrate med (guld), og den, du har lavest winrate med (rød). Mindst 3 kampe sammen."]],
+    en: ["Best and worst duo", ["Two new cards on the dashboard: the person you have the highest win rate with (gold) and the lowest (red). At least 3 games together."]] },
+  { v: "2.7.1", date: "2026-11-22",
+    da: ["Flottere \"Spillet med\"", [
+      "Hver række viser splash art og ikon af den champion, personen oftest spiller med dig.",
+      "Lys i winrate-farven: grøn, orange, og guld for din bedste makker.",
+      "Navne står i en mere læsbar skrift, og kampe og sejre/tab vises også i appens normale vinduesstørrelse.",
+      "Dashboardet hopper ikke længere, når det opdateres."]],
+    en: ["Better looking \"Played with\"", [
+      "Each row shows splash art and the icon of the champion that person plays most with you.",
+      "A glow in the win-rate colour: green, orange, and gold for your best teammate.",
+      "Names use a more readable font, and games and wins/losses also show at the app's normal window size.",
+      "The dashboard no longer jumps when it updates."]] },
+  { v: "2.7.0", date: "2026-11-22",
+    da: ["Spillet med", [
+      "Ny liste på dashboardet over folk, du har spillet mindst 3 kampe med på samme hold: antal kampe, sejre, tab og winrate. Opdateres efter hver kamp.",
+      "Minion-tallet (CS) i kampen vises som fx \"40+\", fordi Riot kun sender det i spring af 10 under kampen. Tallet efter kampen er præcist."]],
+    en: ["Played with", [
+      "New list on the dashboard of people you've played at least 3 games with on the same team: games, wins, losses and win rate. Updates after every game.",
+      "The in-game minion count (CS) shows as e.g. \"40+\", because Riot only sends it in steps of 10 during the game. The number after the game is exact."]] },
+  { v: "2.6.3", date: "2026-11-22",
+    da: ["Søg efter opdatering", ["Knap i Indstillinger, der tjekker for en ny version med det samme.", "Appen tjekker også selv hver halve time, mens den er åben."]],
+    en: ["Check for updates", ["A button in Settings that checks for a new version right away.", "The app also checks by itself every half hour while it's open."]] },
+  { v: "2.6.2", date: "2026-11-22",
+    da: ["Rettelser", ["Dashboardet prøver selv igen, hvis det ikke kunne hentes, da appen startede.", "Åbner man appen midt i en kamp, vises de gemte kampe med det samme."]],
+    en: ["Fixes", ["The dashboard retries by itself if it couldn't load when the app started.", "If you open the app during a game, your saved games show right away."]] },
+  { v: "2.6.1", date: "2026-11-22",
+    da: ["Test af opdatering", ["Ingen ændringer - bruges til at teste opdatering inde i appen."]],
+    en: ["Update test", ["No changes - used to test updating from inside the app."]] },
+  { v: "2.6.0", date: "2026-11-22",
+    da: ["Opdater i appen", [
+      "Når der kommer en ny version, viser appen en bjælke med \"Opdater\". Appen lukker, installerer og starter igen af sig selv.",
+      "Baren under championerne viser, hvor langt der er til næste mastery-level.",
+      "\"Kræver S-\" under championen, når du har pointene, men mangler et mastery-mærke.",
+      "Appen kan kun køre én gang ad gangen.",
+      "Rettelser i den engelske oversættelse, især achievements."]],
+    en: ["Update from the app", [
+      "When a new version is out, the app shows a bar with \"Update\". The app closes, installs and starts again by itself.",
+      "The bar under each champion shows how far you are from the next mastery level.",
+      "\"Requires S-\" under a champion when you have the points but are missing a mastery mark.",
+      "Only one copy of the app can run at a time.",
+      "Fixes in the English translation, especially achievements."]] },
+  { v: "2.5.4", date: "2026-11-09",
+    da: ["Rettelse", ["Appen kunne vise en mastery level-up, når en anden spiller i kampen steg. Nu tæller kun dine egne."]],
+    en: ["Fix", ["The app could show a mastery level-up when another player in the game levelled up. Now only your own count."]] },
+  { v: "2.5.3", date: "2026-11-09",
+    da: ["Installer", ["Appen hentes nu som én Setup-fil, ligger i Startmenuen, og nye versioner installeres oven på den gamle."]],
+    en: ["Installer", ["The app now comes as a single Setup file, sits in the Start menu, and new versions install over the old one."]] },
+  { v: "2.5.2", date: "2026-11-09",
+    da: ["Rettelse", ["Appen kunne ikke åbne, når zip-filen var hentet fra internettet."]],
+    en: ["Fix", ["The app couldn't open when the zip file was downloaded from the internet."]] },
+  { v: "2.5.1", date: "2026-11-09",
+    da: ["Færre antivirus-alarmer", ["Appen udgives som mappe i stedet for én exe-fil og starter ikke længere skjulte processer, så Microsoft Defender ikke fejlagtigt markerer den."]],
+    en: ["Fewer antivirus alarms", ["The app ships as a folder instead of a single exe and no longer starts hidden processes, so Microsoft Defender doesn't flag it by mistake."]] },
+  { v: "2.5.0", date: "2026-11-09",
+    da: ["Engelsk version", ["Vælg Dansk eller English under Indstillinger. Alt er oversat, og det skifter med det samme."]],
+    en: ["English version", ["Choose Dansk or English in Settings. Everything is translated, and it switches instantly."]] },
+  { v: "2.4.3", date: "2026-11-09",
+    da: ["Rettelse", ["Fejringen kommer nu også, når en champion stiger fra mastery 0 til 1."]],
+    en: ["Fix", ["The celebration now also shows when a champion goes from mastery 0 to 1."]] },
+  { v: "2.4.2", date: "2026-11-09",
+    da: ["Rettelser", ["Banneret på kamp-skærmen blinker ikke længere hvert sekund.", "Viser når en champion mangler et mastery-mærke (S- eller bedre) for at stige."]],
+    en: ["Fixes", ["The banner on the in-game screen no longer flickers every second.", "Shows when a champion needs a mastery mark (S- or better) to level up."]] },
+  { v: "2.4.1", date: "2026-11-09",
+    da: ["Notifikationer", ["Achievement-notifikationer glider væk, når du kører musen hen over dem."]],
+    en: ["Notifications", ["Achievement notifications slide away when you move the mouse over them."]] },
+  { v: "2.4.0", date: "2026-11-09",
+    da: ["Kamp-skærm og efter kampen", [
+      "I kamp: ur, dine tal, rekord-jagt, scoreboard for begge hold, kill-feed og dit random build.",
+      "Efter kampen: dine tal mod dit snit, mastery-point og karakter, slåede rekorder og nye achievements."]],
+    en: ["In-game screen and post-game", [
+      "In game: clock, your stats, record hunt, scoreboard for both teams, kill feed and your random build.",
+      "After the game: your stats vs. your average, mastery points and grade, records broken and new achievements."]] },
+  { v: "2.3.0", date: "2026-11-09",
+    da: ["Mastery-fejring", ["Splash art, det rigtige mastery-emblem og konfetti, når en champion stiger i mastery.", "Tydelige achievement-notifikationer, og proceslinjen blinker, når der er nyt."]],
+    en: ["Mastery celebration", ["Splash art, the right mastery crest and confetti when a champion levels up.", "Clear achievement notifications, and the taskbar flashes when there's something new."]] },
+  { v: "2.2.0", date: "2026-11-09",
+    da: ["Support og tank", ["Nye achievement-kategorier for support og tank - nu 42 achievements med 225 levels."]],
+    en: ["Support and tank", ["New achievement categories for support and tank - now 42 achievements with 225 levels."]] },
+  { v: "2.1.1", date: "2026-11-09",
+    da: ["Rettelse", ["\"Champion Master\" følger nu dit nuværende mastery-mål."]],
+    en: ["Fix", ["\"Champion Master\" now follows your current mastery goal."]] },
+  { v: "2.1.0", date: "2026-11-09",
+    da: ["Achievements med levels", ["33 achievements med op til 6 levels hver: Bronze, Sølv, Guld, Platin, Diamant og Mester."]],
+    en: ["Achievements with levels", ["33 achievements with up to 6 levels each: Bronze, Silver, Gold, Platinum, Diamond and Master."]] },
+  { v: "2.0.0", date: "2026-11-09",
+    da: ["Den store opdatering", [
+      "Dashboard med kampe, winrate, streak, rekorder og ARAM-statistik.",
+      "Champion-sider med grafer, achievements, Match History med alle 10 spillere.",
+      "Champ select-hjælp: holdanalyse, anbefalinger og reroll-statistik."]],
+    en: ["The big update", [
+      "Dashboard with games, win rate, streak, records and ARAM stats.",
+      "Champion pages with charts, achievements, and Match History with all 10 players.",
+      "Champ select help: team analysis, recommendations and reroll stats."]] },
+  { v: "1.4.4", date: "2026-11-08",
+    da: ["Første udgave på GitHub", ["Appens ikon fylder mere ud i de små størrelser."]],
+    en: ["First release on GitHub", ["The app icon fills more of the space at small sizes."]] },
+  { v: "1.4.3",
+    da: ["Ikon", ["Ikonet står på en mørk baggrund, så det ikke forsvinder på proceslinjen."]],
+    en: ["Icon", ["The icon sits on a dark background so it doesn't disappear on the taskbar."]] },
+  { v: "1.4.2",
+    da: ["Ikon og logo", ["Mastery-emblemet bruges som app-ikon og logo."]],
+    en: ["Icon and logo", ["The mastery crest is used as the app icon and logo."]] },
+  { v: "1.4.1",
+    da: ["Rettelser", ["Titlens glans er rettet, og dit nyeste skin bruges, når appen ikke kender dit mest brugte."]],
+    en: ["Fixes", ["Fixed the title shine, and your newest skin is used when the app doesn't know your most used one."]] },
+  { v: "1.4.0",
+    da: ["Ny brugerflade", ["Hele appen er bygget om med glas-effekter, splash art og animationer."]],
+    en: ["New interface", ["The whole app was rebuilt with glass effects, splash art and animations."]] },
+  { v: "1.3.0",
+    da: ["Skins", ["Splash-bølge, når du holder musen over en champion, og bannere med dine skins."]],
+    en: ["Skins", ["A splash wave when you hover a champion, and banners with your skins."]] },
+  { v: "1.2.0",
+    da: ["Statistik", ["Statistik pr. champion og gemt match history."]],
+    en: ["Stats", ["Stats per champion and saved match history."]] },
+  { v: "1.1.1",
+    da: ["Rettelse", ["Mastery opdateres efter hver kamp, selvom klienten først selv viser det efter en genstart."]],
+    en: ["Fix", ["Mastery updates after every game, even though the client only shows it after a restart."]] },
+  { v: "1.1.0",
+    da: ["Random build", ["Et tilfældigt build, der sendes til shoppen i spillet."]],
+    en: ["Random build", ["A random build that is sent to the in-game shop."]] },
+  { v: "1.0.1",
+    da: ["Dit eget mål", ["Vælg selv hvilket mastery-level, der tæller som klaret."]],
+    en: ["Your own goal", ["Choose which mastery level counts as done."]] },
+  { v: "1.0.0",
+    da: ["Første version", ["Mastery-oversigt og champ select-hjælp."]],
+    en: ["First version", ["Mastery overview and champ select help."]] },
+];
+
+function patchNotesHTML() {
+  const dt = (d, en) => {
+    if (!d) return "";
+    const [y, m, day] = d.split("-").map(Number);
+    return new Date(y, m - 1, day).toLocaleDateString(en ? "en-GB" : "da-DK", { day: "numeric", month: "long", year: "numeric" });
+  };
+  const side = (n, lang) => `<div class="pn-${lang}">
+      <div class="pn-top"><span class="pn-v">${n.v}</span><b>${esc(n[lang][0])}</b>${n.v === S.version ? `<span class="pn-yours">${lang === "en" ? "Your version" : "Din version"}</span>` : ""}
+        <span class="pn-date">${dt(n.date, lang === "en")}</span></div>
+      <ul>${n[lang][1].map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
+  return PATCH_NOTES.map((n, i) => `<article class="pn-item${i === 0 ? " newest" : ""}" style="--i:${Math.min(i, 10)}">${side(n, "da")}${side(n, "en")}</article>`).join("");
+}
+
+function openPatchNotes() {
+  if ($("#pn")) return;
+  const el = document.createElement("div");
+  el.id = "pn";
+  el.className = "pn-back";
+  el.setAttribute("data-notr", "");
+  el.innerHTML = `<div class="pn-panel glass" role="dialog" aria-modal="true">
+      <div class="pn-head"><h2><span class="pn-da">Patch notes</span><span class="pn-en">Patch notes</span></h2>
+        <button class="pn-x" id="pn-x" aria-label="${LANG === "en" ? "Close" : "Luk"}">×</button></div>
+      <div class="pn-list">${patchNotesHTML()}</div></div>`;
+  document.body.appendChild(el);
+  const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 220); removeEventListener("keydown", esc_); };
+  const esc_ = e => { if (e.key === "Escape") close(); };
+  addEventListener("keydown", esc_);
+  el.addEventListener("click", e => { if (e.target === el) close(); });
+  $("#pn-x").addEventListener("click", close);
+}

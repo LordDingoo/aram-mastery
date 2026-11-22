@@ -1104,3 +1104,53 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .tile.needs-mark .bar i { background: var(--mark); box-shadow: 0 0 8px var(--mark); animation: markGlow 2.4s ease-in-out infinite; }
 .tile.needs-mark .sub { color: var(--mark); font-weight: 600; }
 @keyframes markGlow { 50% { box-shadow: 0 0 2px var(--mark); opacity: .75; } }
+
+/* ---- Patch notes (Indstillinger → Se patch notes): vindue med tidslinje, nyeste øverst */
+html[lang="en"] .pn-da, html:not([lang="en"]) .pn-en { display: none; }
+.pn-back {
+  position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 18px 16px;
+  background: rgba(5, 8, 14, .72); backdrop-filter: blur(6px);
+  animation: pnFade .25s ease both;
+}
+.pn-back.out { animation: pnFade .2s ease reverse both; }
+@keyframes pnFade { from { opacity: 0; } }
+@keyframes pnRise { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+.pn-panel {
+  width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid rgba(200, 170, 110, .35); box-shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(200, 170, 110, .08);
+  animation: pnRise .35s var(--ease) both;
+}
+.pn-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(200, 170, 110, .1), transparent);
+}
+.pn-head h2 { margin: 0; font: 800 20px "Cinzel", serif; background: var(--gold-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pn-x {
+  width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: rgba(11, 15, 23, .6);
+  color: var(--gold-hi); font-size: 20px; line-height: 1; cursor: pointer; transition: border-color .2s, transform .2s;
+}
+.pn-x:hover { border-color: var(--gold); transform: rotate(90deg); }
+.pn-list { overflow-y: auto; padding: 14px 18px 18px 30px; position: relative; }
+.pn-list::before {   /* tidslinjen */
+  content: ""; position: absolute; left: 19px; top: 22px; bottom: 22px; width: 2px;
+  background: linear-gradient(180deg, var(--gold), var(--gold-lo) 30%, rgba(120, 90, 40, .25));
+}
+.pn-item {
+  position: relative; padding: 10px 12px 9px; margin-bottom: 8px; border-radius: 10px;
+  background: rgba(11, 15, 23, .5); border: 1px solid var(--line-soft);
+  animation: tileIn .4s var(--ease) both; animation-delay: calc(var(--i) * 35ms);
+}
+.pn-item::before {   /* prik på tidslinjen */
+  content: ""; position: absolute; left: -16px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--panel); border: 2px solid var(--gold-lo);
+}
+.pn-item.newest { border-color: rgba(200, 170, 110, .45); background: linear-gradient(135deg, rgba(200, 170, 110, .12), rgba(11, 15, 23, .55) 60%); box-shadow: 0 0 18px rgba(200, 170, 110, .1); }
+.pn-item.newest::before { background: var(--gold); border-color: var(--gold-hi); box-shadow: 0 0 10px var(--gold); }
+.pn-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; }
+.pn-v { font: 800 15px "Cinzel", serif; color: var(--gold-hi); }
+.pn-top b { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.pn-yours { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--done); border: 1px solid rgba(70, 201, 123, .4); border-radius: 10px; padding: 1px 7px; }
+.pn-date { margin-left: auto; font-size: 11px; color: var(--muted); }
+.pn-item ul { margin: 6px 0 0; padding-left: 17px; font-size: 12.5px; color: #c4cad6; line-height: 1.5; }
+.pn-item li::marker { color: var(--gold); }
