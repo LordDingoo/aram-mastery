@@ -137,6 +137,22 @@ def dashboard(games):
     }
 
 
+def teammates(games, mates, min_games=3):
+    """Folk man har haft på holdet i mindst min_games af de gemte kampe.
+    mates: {gameId: [{puuid, name, tag}]} (se core.LiveSource.sync_mates).
+    Navnet er det nyeste, personen havde (Riot ID kan skiftes)."""
+    rows = {}
+    for m in chrono(games):
+        for p in mates.get(str(m["id"]), []):
+            r = rows.setdefault(p["puuid"], {"games": 0, "wins": 0})
+            r.update(name=p.get("name", ""), tag=p.get("tag", ""), last=m["time"])
+            r["games"] += 1
+            r["wins"] += int(bool(m["win"]))
+    out = [dict(r, losses=r["games"] - r["wins"], winrate=r["wins"] / r["games"])
+           for r in rows.values() if r["games"] >= min_games]
+    return sorted(out, key=lambda r: (-r["games"], -r["winrate"], -r["last"]))
+
+
 # ---------------------------------------------------------------- reroll-statistik
 
 def reroll_stats(selects):

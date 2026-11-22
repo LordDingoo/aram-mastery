@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.6.3"
+VERSION = "2.7.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -551,6 +551,7 @@ class LiveSource:
             self.refresh_mastery()
             if phase not in IN_GAME:
                 self.sync_matches()
+                self.sync_mates()
             else:
                 self.load_saved_matches()
             text = PHASES.get(phase, f"Ikke i champ select ({phase})")
@@ -657,6 +658,58 @@ class LiveSource:
             self.matches = dict(self.matches, **new)
             self.matches_rev += 1
             save_json(path, self.matches)
+
+    # ---- holdkammerater ("Spillet med" på dashboardet)
+    #
+    # Den gemte kamp har kun ens egen række. Holdkammeraterne hentes fra kampens detaljer
+    # (/lol-match-history/v1/games/{id}, virker også for gamle kampe) - et par stykker pr.
+    # opdatering i baggrunden - og gemmes i mates_<puuid>.json: {gameId: [{puuid, name, tag}]}.
+
+    MATES_PER_POLL = 3
+
+    def load_mates(self):
+        path = os.path.join(DATA_DIR, f"mates_{getattr(self, 'puuid', None)}.json")
+        if getattr(self, "mates_path", None) != path:
+            self.mates_path = path
+            self.mates = load_json(path)
+            self.mates_failed = set()
+            self.mates_rev = getattr(self, "mates_rev", 0) + 1
+        return self.mates
+
+    def sync_mates(self):
+        if not getattr(self, "puuid", None):
+            return
+        mates = self.load_mates()
+        missing = [gid for gid in getattr(self, "matches", {}) if gid not in mates and gid not in self.mates_failed]
+        if not missing:
+            return
+        missing.sort(key=lambda gid: -self.matches[gid].get("time", 0))   # nyeste først
+        new = {}
+        for gid in missing[:self.MATES_PER_POLL]:
+            try:
+                new[gid] = self.fetch_mates(gid)
+            except Exception:
+                self.mates_failed.add(gid)    # prøves igen næste gang appen startes
+        if new:
+            self.mates = dict(mates, **new)
+            save_json(self.mates_path, self.mates)
+            # Siden hentes kun igen, når alt er hentet (eller for hver 15.), så dashboardet
+            # ikke tegnes om hvert sekund under den første indlæsning.
+            left = len(missing) - len(new)
+            if left == 0 or len(self.mates) % 15 < len(new):
+                self.mates_rev += 1
+
+    def fetch_mates(self, game_id):
+        g = self.lcu.get(f"/lol-match-history/v1/games/{game_id}")
+        who = {pi["participantId"]: pi.get("player", {}) for pi in g.get("participantIdentities", [])}
+        team = {p["participantId"]: p.get("teamId") for p in g.get("participants", [])}
+        mine = next((team.get(pid) for pid, pl in who.items() if pl.get("puuid") == self.puuid), None)
+        if mine is None:
+            raise ValueError("fandt ikke mig selv i kampen")
+        return [{"puuid": pl["puuid"], "name": pl.get("gameName") or pl.get("summonerName") or "",
+                 "tag": pl.get("tagLine") or ""}
+                for pid, pl in who.items()
+                if team.get(pid) == mine and pl.get("puuid") and pl["puuid"] != self.puuid]
 
     def champ_matches(self, champ_id):
         """Gemte kampe med championen, nyeste først. "skin" er det skin man spillede med,
@@ -1138,6 +1191,24 @@ class DemoSource(LiveSource):
 
     def champ_selects(self):
         return getattr(self, "cs_data", {})
+
+    def load_mates(self):
+        """Falske holdkammerater: 3 faste venner, der ofte er med, og tilfældige ellers."""
+        if not getattr(self, "mates", None):
+            import random
+            rnd = random.Random(11)
+            friends = [("demo-1", "Poro Enjoyer", "EUW", .55), ("demo-2", "Bridge Troll", "1234", .3),
+                       ("demo-3", "Snowball King", "EUW", .12), ("demo-4", "Ice Queen", "DK", .04)]
+            self.mates = {}
+            for m in self.matches.values():
+                gid = str(m["id"])
+                row = [{"puuid": p, "name": n, "tag": t} for p, n, t, chance in friends if rnd.random() < chance]
+                while len(row) < 4:
+                    k = rnd.randint(1, 10 ** 6)
+                    row.append({"puuid": f"rnd-{k}", "name": f"Spiller{k % 9000}", "tag": "EUW"})
+                self.mates[gid] = row
+            self.mates_rev = 1
+        return self.mates
 
     def game_detail(self, game_id):
         """Falske detaljer: din egen række fra den gemte kamp + 9 tilfældige spillere."""

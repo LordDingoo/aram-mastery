@@ -126,12 +126,22 @@ const EXACT = {
   "Installerer - appen lukker og starter igen om lidt": "Installing - the app will close and restart in a moment",
   // holdråd (backend)
   "Jeres hold ser balanceret ud.": "Your team looks balanced.",
+  // Spillet med + CS i kampen
+  "Spillet med": "Played with", "Vis færre": "Show fewer",
+  "Ingen endnu. Folk, du har spillet mindst 3 kampe med på samme hold, dukker op her.": "No one yet. People you've played at least 3 games with on the same team will show up here.",
+  "Riot sender kun minion-tallet i spring af 10 under kampen. Det præcise tal kommer efter kampen.": "Riot only sends the minion count in steps of 10 during the game. The exact number comes after the game.",
 };
 
 const plural = (n, one, many) => (String(n).replace(/[.,]/g, "") === "1" ? one : many);
 
 // Mønstre med tal. n er allerede omformateret til engelsk (1,000 og 2.5M).
 const RULES = [
+  [/^(\d+) kampe sammen$/, "$1 games together"],
+  [/^(\d+) (sejr|sejre)$/, (m, n) => `${n} ${plural(n, "win", "wins")}`],
+  [/^(\d+) tab$/, (m, n) => `${n} ${plural(n, "loss", "losses")}`],
+  [/^Vis alle (\d+)$/, "Show all $1"],
+  [/^Sidst spillet sammen (.+)$/, "Last played together $1"],
+  [/^Henter holdkammerater fra (\d+) (kamp|kampe)\.\.\.$/, (m, n) => `Fetching teammates from ${n} ${plural(n, "game", "games")}...`],
   [/^\/ (\d+)\s+champions på mastery (\d+)$/, "/ $1  champions at mastery $2"],
   [/^ ?\/ (\d+) champions på mastery (\d+)$/, " / $1 champions at mastery $2"],
   [/^Mangler (\d+) level$/, (m, n) => `${n} ${plural(n, "level", "levels")} to go`],

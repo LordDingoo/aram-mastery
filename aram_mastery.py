@@ -120,6 +120,13 @@ class Backend:
         except Exception:
             out["rerolls"] = None
         out["firstGame"] = min((m["time"] for m in games), default=None)
+        try:
+            mates = self.source.load_mates()
+            out["mates"] = stats.teammates(games, mates)
+            failed = getattr(self.source, "mates_failed", set())
+            out["matesPending"] = sum(1 for m in games if str(m["id"]) not in mates and str(m["id"]) not in failed)
+        except Exception:
+            out["mates"], out["matesPending"] = [], 0
         return out
 
     # ---- achievements
@@ -385,6 +392,7 @@ class Backend:
             "build": st.get("build"),
             "target": core.TARGET_LEVEL,
             "matchesRev": getattr(self.source, "matches_rev", 0),
+            "matesRev": getattr(self.source, "mates_rev", 0),
             "ambient": self.ambient(),
             "favorites": self.favorites(),
             "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,

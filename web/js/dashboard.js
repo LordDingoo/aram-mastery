@@ -4,7 +4,7 @@
 let dash = null, dashKey = "", dashReq = 0;
 
 async function renderDashboard(fresh) {
-  const key = `${S.matchesRev}:${S.target}`;
+  const key = `${S.matchesRev}:${S.matesRev}:${S.target}`;
   if (fresh || key !== dashKey) {
     dashKey = key;
     if (fresh && !dash) view.innerHTML = `<div class="empty"><div class="spinner"></div></div>`;
@@ -44,6 +44,7 @@ function drawDashboard(fresh) {
            : `<div class="glass mini-champ off"><small>Bedst præsterende</small><p class="muted">Utilgængelig, indtil du har spillet mindst 3 kampe med samme champion.</p></div>`}
     </div>
     ${masteryBlock(d)}
+    ${matesHTML(d)}
     <div class="section-title">Seneste kampe</div>
     ${d.recent.map((m, i) => matchRowHTML(m, i, null)).join("")}
     <details class="glass fold" ${load("folds", {}).records ? "open" : ""} data-fold="records">
@@ -54,6 +55,8 @@ function drawDashboard(fresh) {
       <summary>ARAM-statistik</summary>
       ${aramStatsHTML(d)}
     </details>`;
+  const more = $("#mates-more");
+  if (more) more.addEventListener("click", () => { matesAll = !matesAll; drawDashboard(false); });
   $$("details[data-fold]").forEach(el => el.addEventListener("toggle", () => {
     const f = load("folds", {}); f[el.dataset.fold] = el.open; save("folds", f);
   }));
@@ -67,6 +70,35 @@ function champCard(label, c, sub) {
     <small>${label}</small>
     <div class="mc-body"><img src="${icon(c.champ)}" alt=""><div><b>${esc(champName(c.champ))}</b><span>${sub}</span></div></div>
   </div>`;
+}
+
+// "Spillet med": folk man har haft på holdet i mindst 3 gemte kampe (se stats.teammates).
+let matesAll = false;
+const MATES_SHOWN = 5;
+
+function matesHTML(d) {
+  const list = d.mates || [];
+  const pending = d.matesPending || 0;
+  const note = pending ? `<p class="muted small mates-note">Henter holdkammerater fra ${pending} ${pending === 1 ? "kamp" : "kampe"}...</p>` : "";
+  if (!list.length) {
+    return `<div class="section-title">Spillet med</div>
+      <section class="glass mates"><p class="muted mates-empty">${pending ? "" : "Ingen endnu. Folk, du har spillet mindst 3 kampe med på samme hold, dukker op her."}</p>${note}</section>`;
+  }
+  const shown = matesAll ? list : list.slice(0, MATES_SHOWN);
+  const hue = s => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+  const rows = shown.map((p, i) => {
+    const wr = Math.round(p.winrate * 100);
+    return `<div class="mate" style="--i:${i};--h:${hue(p.name + p.tag)}" data-tip="Sidst spillet sammen ${shortDate(p.last)}">
+      <span class="mate-av">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>
+      <div class="mate-name"><b>${esc(p.name)}</b><span>#${esc(p.tag)}</span></div>
+      <div class="mate-rec"><b>${p.games} kampe sammen</b><span><i class="good">${p.wins} ${p.wins === 1 ? "sejr" : "sejre"}</i> · <i class="bad">${p.losses} tab</i></span></div>
+      <div class="mate-wr ${p.winrate >= .5 ? "good" : "bad"}"><div class="wr-bar"><i style="width:${wr}%"></i></div><b>${wr}%</b></div>
+    </div>`;
+  }).join("");
+  const more = list.length > MATES_SHOWN
+    ? `<button class="mates-more" id="mates-more">${matesAll ? "Vis færre" : `Vis alle ${list.length}`}</button>` : "";
+  return `<div class="section-title">Spillet med</div>
+    <section class="glass mates">${rows}${more}${note}</section>`;
 }
 
 function masteryBlock(d) {

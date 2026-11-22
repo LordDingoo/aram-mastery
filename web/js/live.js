@@ -134,7 +134,7 @@ function renderInGame(fresh) {
     $("#ig-me").innerHTML = me ? `
       <div><small>K / D / A</small><b>${me.k} / ${me.d} / ${me.a}</b></div>
       <div><small>Level</small><b>${me.level}</b></div>
-      <div><small>CS</small><b>${me.cs}</b></div>
+      <div data-tip="${CS_TIP}"><small>CS</small><b>${csText(me.cs)}</b></div>
       <div><small>Guld</small><b>${fmt(L.gold)}</b></div>` : "";
     $("#ig-me").hidden = !me;
   }
@@ -208,6 +208,11 @@ function buildCardHTML(me) {
   </section>`;
 }
 
+// Riots live-data sender kun minion-tallet i spring af 10 under kampen (0, 10, 20 ...),
+// så "30+" betyder 30-39. Efter kampen er tallet præcist.
+const CS_TIP = "Riot sender kun minion-tallet i spring af 10 under kampen. Det præcise tal kommer efter kampen.";
+const csText = n => (n > 0 ? `${n}+` : `${n}`);
+
 function teamBoard(title, players, mine) {
   const k = players.reduce((s, p) => s + p.k, 0);
   return `<section class="glass sb-team ${mine ? "mine" : "enemy"}">
@@ -216,7 +221,7 @@ function teamBoard(title, players, mine) {
       <div class="sb-icon"><img src="${icon(p.champ)}" alt=""><em>${p.level}</em>${p.dead ? `<span>${p.respawn}</span>` : ""}</div>
       <div class="pl-name"><b>${esc(champName(p.champ))}</b><span>${esc(p.name)}</span></div>
       <div class="pl-kda">${p.k}/${p.d}/${p.a}</div>
-      <div class="sb-cs">${p.cs} cs</div>
+      <div class="sb-cs" data-tip="${CS_TIP}">${csText(p.cs)} cs</div>
       ${itemsHTML(p.items.slice(0, 6))}
     </div>`).join("")}
   </section>`;
