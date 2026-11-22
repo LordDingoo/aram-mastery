@@ -1,15 +1,19 @@
 // Dashboard: hurtigt overblik. Det vigtigste står øverst; rekorder og ARAM-statistik
 // er foldet sammen, så siden ikke bliver et statistik-dashboard.
 
-let dash = null, dashKey = "";
+let dash = null, dashKey = "", dashReq = 0;
 
 async function renderDashboard(fresh) {
   const key = `${S.matchesRev}:${S.target}`;
   if (fresh || key !== dashKey) {
     dashKey = key;
     if (fresh && !dash) view.innerHTML = `<div class="empty"><div class="spinner"></div></div>`;
-    try { dash = await getJSON("/api/dashboard"); }
-    catch { dashKey = ""; return; }          // prøv igen ved næste opdatering
+    const req = ++dashReq;
+    let data;
+    try { data = await getJSON("/api/dashboard"); }
+    catch { if (req === dashReq) { dashKey = ""; retrySoon(); } return; }
+    if (req !== dashReq) return;             // et nyere svar er på vej - brug ikke det gamle
+    dash = data;
     if (current !== "dashboard") return;
     drawDashboard(fresh);
   } else if (fresh && dash) drawDashboard(true);

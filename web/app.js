@@ -46,6 +46,14 @@ const dur = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2,
 const longDur = s => { const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} t ${m % 60} min` : `${m} min`; };
 const kdaOf = m => (m.k + m.a) / Math.max(m.d, 1);
 
+// En side, hvis data ikke kunne hentes (fx mens klienten stadig starter), prøver igen om
+// lidt i stedet for at vente på, at tilstanden ændrer sig - ellers kan den stå tom længe.
+let retryTimer = null;
+function retrySoon() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(render, 1500);
+}
+
 async function getJSON(url) {
   const r = await fetch(url, { cache: "no-store" });
   if (!r.ok) throw new Error(r.status);

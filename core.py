@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.6.1"
+VERSION = "2.6.2"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -551,6 +551,8 @@ class LiveSource:
             self.refresh_mastery()
             if phase not in IN_GAME:
                 self.sync_matches()
+            else:
+                self.load_saved_matches()
             text = PHASES.get(phase, f"Ikke i champ select ({phase})")
             state = {"status": text, "summary": self.summary(), "overview": list(self.champs), "phase": phase}
             if phase in IN_GAME:
@@ -606,18 +608,26 @@ class LiveSource:
     # Klienten giver kun de seneste ~20 kampe, så appen gemmer selv hver kamp (beskåret
     # til ~300 bytes) i en fil pr. konto. Så vokser historikken, hver gang appen åbnes.
 
+    def load_saved_matches(self):
+        """Indlæser de gemte kampe fra disken (første gang / anden konto). Kræver ikke
+        klientens match history, så det sker også, hvis appen startes midt i en kamp."""
+        if not getattr(self, "puuid", None):
+            return None
+        path = os.path.join(DATA_DIR, f"matches_{self.puuid}.json")
+        if getattr(self, "matches_path", None) != path:
+            self.matches_path = path
+            self.matches = load_json(path)
+            self.matches_rev = getattr(self, "matches_rev", 0) + 1
+        return path
+
     def sync_matches(self, force=False):
         interval = 10 if time.time() < getattr(self, "fast_sync_until", 0) else MATCH_SYNC_SECONDS
         if not force and time.time() - getattr(self, "match_time", 0) < interval:
             return
         self.match_time = time.time()
-        if not getattr(self, "puuid", None):
+        path = self.load_saved_matches()
+        if not path:
             return
-        path = os.path.join(DATA_DIR, f"matches_{self.puuid}.json")
-        if getattr(self, "matches_path", None) != path:   # første gang / anden konto
-            self.matches_path = path
-            self.matches = load_json(path)
-            self.matches_rev = getattr(self, "matches_rev", 0) + 1
         try:
             data = self.lcu.get("/lol-match-history/v1/products/lol/current-summoner/"
                                 "matches?begIndex=0&endIndex=20")

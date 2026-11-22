@@ -9,7 +9,7 @@ async function renderChampion(id, fresh) {
   if (fresh || cdFor !== id || S.matchesRev !== cdRev) {
     if (fresh) { cd = null; window.champDetailFav = undefined; drawChampion(id); }
     cdFor = id; cdRev = S.matchesRev;
-    try { cd = await getJSON(`/api/champ/${id}`); } catch { return; }
+    try { cd = await getJSON(`/api/champ/${id}`); } catch { cdRev = -1; retrySoon(); return; }
     if (current !== `champ:${id}`) return;
     window.champDetailFav = cd.favorite;
     drawChampion(id);

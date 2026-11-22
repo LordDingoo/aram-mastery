@@ -4,7 +4,7 @@
 // der gav det seneste level (når det kom fra en kamp).
 
 const TIER_NAMES = ["Bronze", "Sølv", "Guld", "Platin", "Diamant", "Mester"];
-let ach = null, achKey = "", achNew = new Set();
+let ach = null, achKey = "", achNew = new Set(), achReq = 0;
 const aui = load("ach", { show: "all" });
 
 async function renderAchievements(fresh) {
@@ -12,7 +12,12 @@ async function renderAchievements(fresh) {
   if (fresh || key !== achKey) {
     achKey = key;
     if (fresh && !ach) view.innerHTML = `<div class="empty"><div class="spinner"></div></div>`;
-    try { ach = (await getJSON("/api/achievements")).achievements; } catch { achKey = ""; return; }
+    const req = ++achReq;
+    let data;
+    try { data = (await getJSON("/api/achievements")).achievements; }
+    catch { if (req === achReq) { achKey = ""; retrySoon(); } return; }
+    if (req !== achReq) return;
+    ach = data;
     if (current !== "achievements") return;
     if (fresh) { achNew = new Set(unreadToasts().map(t => t.id.replace(/-\d+$/, ""))); ackToasts(); }
     drawAchievements(fresh);

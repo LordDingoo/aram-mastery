@@ -248,7 +248,7 @@ async function renderPostgame(fresh) {
   gridKey = key;
   if (!pgData || pgFor !== key) {
     if (fresh || !pgData) view.innerHTML = postgameShell(pg, null);
-    try { pgData = await getJSON("/api/postgame"); pgFor = key; } catch { gridKey = ""; return; }
+    try { pgData = await getJSON("/api/postgame"); pgFor = key; } catch { gridKey = ""; retrySoon(); return; }
     if (liveKind() !== "postgame" || current !== "live") return;
   }
   view.innerHTML = postgameShell(pg, pgData);

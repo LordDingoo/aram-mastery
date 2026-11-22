@@ -24,7 +24,7 @@ async function renderHistory(fresh) {
   if (fresh || S.matchesRev !== histRev) {
     if (fresh) { histShown = 30; if (!hist) view.innerHTML = `<div class="empty"><div class="spinner"></div></div>`; }
     histRev = S.matchesRev;
-    try { hist = await getJSON("/api/matches"); } catch { histRev = -1; return; }
+    try { hist = await getJSON("/api/matches"); } catch { histRev = -1; retrySoon(); return; }
     if (current !== "history") return;
     drawHistory();
   }
