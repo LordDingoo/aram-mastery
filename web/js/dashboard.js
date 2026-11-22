@@ -107,7 +107,29 @@ function matesHTML(d) {
   const more = list.length > MATES_SHOWN
     ? `<button class="mates-more" id="mates-more">${matesAll ? "Vis færre" : `Vis alle ${list.length}`}</button>` : "";
   return `<div class="section-title">Spillet med</div>
+    ${duosHTML(list)}
     <section class="glass mates" id="mates">${rows}${more}${note}</section>`;
+}
+
+// Bedste og værste duo: højeste og laveste winrate blandt folk med mindst 3 kampe sammen.
+// Ved lige winrate vinder den med flest kampe (mest sikre tal).
+function duosHTML(list) {
+  if (!list.length) return "";
+  const best = list.reduce((b, p) => (p.winrate > b.winrate || (p.winrate === b.winrate && p.games > b.games) ? p : b));
+  const worst = list.reduce((w, p) => (p.winrate < w.winrate || (p.winrate === w.winrate && p.games > w.games) ? p : w));
+  const card = (p, kind, label) => {
+    const art = p.topChamp ? `--art:url('${splash(p.topChamp)}')` : "";
+    const av = p.topChamp ? `<img src="${icon(p.topChamp)}" alt="">`
+      : `<span class="duo-letter">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>`;
+    const tip = p.topChamp ? ` data-tip="${esc(`Spiller oftest ${champName(p.topChamp)} med dig (${p.topChampGames} ${p.topChampGames === 1 ? "kamp" : "kampe"})`)}"` : "";
+    return `<div class="glass duo duo-${kind}" style="${art}"${tip}>
+      <small>${label}</small>
+      <div class="duo-body">${av}<div class="duo-who"><b>${esc(p.name)}</b><span>#${esc(p.tag)}</span></div>
+        <div class="duo-wr">${Math.round(p.winrate * 100)}%</div></div>
+      <div class="duo-sub"><b>${p.games} kampe sammen</b> · <i class="good">${p.wins} ${p.wins === 1 ? "sejr" : "sejre"}</i> · <i class="bad">${p.losses} tab</i></div>
+    </div>`;
+  };
+  return `<div class="duos${best === worst ? " one" : ""}">${card(best, "best", "Bedste duo")}${best === worst ? "" : card(worst, "worst", "Værste duo")}</div>`;
 }
 
 // "Vis alle"/"Vis færre" tegner kun listen om - ikke hele dashboardet.

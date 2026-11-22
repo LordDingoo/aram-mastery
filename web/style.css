@@ -618,8 +618,50 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
   .mate-rec b { display: inline; font-size: 12.5px; }
   .mate-wr { grid-area: wr; }
 }
+/* Bedste og værste duo: to kort over "Spillet med"-listen, guld og rød */
+.duos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.duos.one { grid-template-columns: 1fr; }
+.duo {
+  --c: 200, 170, 110;
+  position: relative; isolation: isolate; overflow: hidden; padding: 12px 14px 11px;
+  border: 1px solid rgba(var(--c), .45);
+  box-shadow: 0 0 22px rgba(var(--c), .12), inset 0 0 0 1px rgba(var(--c), .08);
+  animation: tileIn .5s var(--ease) both; transition: transform .25s var(--ease), box-shadow .25s;
+}
+.duo-worst { --c: 224, 96, 90; animation-delay: 70ms; }
+.duo::before {
+  content: ""; position: absolute; inset: 0; z-index: -2; background: var(--art, none) center 20% / cover;
+  opacity: .42; transition: opacity .3s, transform .6s var(--ease);
+}
+.duo::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(180deg, rgba(10, 14, 22, .35), rgba(10, 14, 22, .88) 75%),
+              radial-gradient(120% 90% at 100% 0%, rgba(var(--c), .28), transparent 60%);
+}
+.duo:hover { transform: translateY(-2px); box-shadow: 0 0 28px rgba(var(--c), .25), inset 0 0 0 1px rgba(var(--c), .15); }
+.duo:hover::before { opacity: .6; transform: scale(1.04); }
+.duo small {
+  font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+  color: rgb(var(--c)); text-shadow: 0 0 10px rgba(var(--c), .6);
+}
+.duo-body { display: flex; align-items: center; gap: 11px; margin-top: 8px; }
+.duo-body img, .duo-letter {
+  width: 46px; height: 46px; border-radius: 50%; flex: none; object-fit: cover;
+  box-shadow: 0 0 0 2px rgba(var(--c), .9), 0 0 16px rgba(var(--c), .45);
+}
+.duo-letter { display: grid; place-items: center; background: rgba(var(--c), .3); font-size: 19px; font-weight: 700; color: #fff; }
+.duo-who { min-width: 0; flex: 1; }
+.duo-who b { display: block; font-size: 15.5px; font-weight: 700; color: var(--gold-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 4px #000; }
+.duo-who span { font-size: 11.5px; color: var(--muted); }
+.duo-wr { font: 800 28px "Cinzel", serif; color: rgb(var(--c)); text-shadow: 0 0 16px rgba(var(--c), .55), 0 2px 4px #000; }
+.duo-best .duo-wr { background: var(--gold-grad); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 0 10px rgba(200, 170, 110, .45)); }
+.duo-sub { margin-top: 8px; font-size: 12px; color: var(--muted); text-shadow: 0 1px 3px #000; }
+.duo-sub b { color: var(--text); font-weight: 600; }
+.duo-sub i { font-style: normal; }
+@media (max-width: 560px) { .duos { grid-template-columns: 1fr; } }
+
 /* Når dashboardet tegnes om (ikke første gang), skal rækkerne ikke flyve ind igen */
-.calm .mate, .calm .match { animation: none; }
+.calm .mate, .calm .match, .calm .duo { animation: none; }
 
 .fold { margin-top: 10px; padding: 0; overflow: hidden; }
 .fold summary {
