@@ -83,7 +83,7 @@ function drawChampTab() {
       </section>
       <section class="glass chart-card">
         <div class="chart-head"><h3>Seneste præstationer</h3>
-          <span class="muted small">Nu: ${st.current.type ? `${st.current.length} ${st.current.type === "win" ? "sejr(e)" : "tab"} i træk` : "–"}
+          <span class="muted small">Nu: ${st.current.type ? `${st.current.length} ${st.current.type === "win" ? (st.current.length === 1 ? "sejr" : "sejre") : "tab"} i træk` : "–"}
           · længste sejrsrække ${st.longestWin} · længste tabsrække ${st.longestLoss}</span></div>
         ${streakStrip(recent)}
         <div class="muted small" style="margin-top:6px">De seneste ${recent.length} kampe, ældste til venstre. S = sejr, T = tab.</div>

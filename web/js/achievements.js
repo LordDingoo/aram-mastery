@@ -22,7 +22,7 @@ async function renderAchievements(fresh) {
 function achValue(a, v) {
   if (v == null) return "–";
   if (a.lower) return `${Math.floor(v)}:${String(Math.round((v % 1) * 60)).padStart(2, "0")}`;   // minutter
-  if (a.id === "hours") return v.toFixed(1).replace(".", ",");
+  if (a.id === "hours") return Number.isInteger(v) ? fmt(v) : v.toFixed(1).replace(".", LANG === "en" ? "." : ",");
   if (a.id === "big_kda") return v.toFixed(1);
   if (a.id === "marathon") return `${Math.floor(v)} min`;
   return fmt(v);

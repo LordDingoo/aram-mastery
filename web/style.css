@@ -17,6 +17,7 @@
   --done: #46c97b;
   --todo: #e8a33d;
   --loss: #e0605a;
+  --mark: #8fb8ff;
   --gold: #c8aa6e;
   --gold-hi: #f0e6d2;
   --gold-lo: #785a28;
@@ -963,3 +964,36 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- opdatering ---------- */
+
+.update-bar {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 18px 8px; padding: 8px 8px 8px 14px; min-height: 40px;
+  border: 1px solid rgba(200, 170, 110, .45); border-radius: 10px;
+  background: linear-gradient(90deg, rgba(120, 90, 40, .35), rgba(17, 24, 36, .8));
+  box-shadow: 0 0 18px rgba(200, 170, 110, .18);
+  color: var(--gold-hi); font-size: 12.5px; animation: updateIn .5s var(--ease);
+}
+.update-bar[hidden] { display: none; }
+.update-bar.error { border-color: rgba(224, 96, 90, .5); background: linear-gradient(90deg, rgba(224, 96, 90, .18), rgba(17, 24, 36, .8)); }
+.update-text { position: relative; z-index: 1; }
+.update-bar button {
+  position: relative; z-index: 1; flex: none;
+  padding: 6px 16px; border: 0; border-radius: 7px; cursor: pointer;
+  background: var(--gold-grad); color: #1a1408; font-weight: 700; letter-spacing: .03em;
+  box-shadow: 0 2px 10px rgba(200, 170, 110, .35);
+}
+.update-bar button:hover { filter: brightness(1.12); }
+.update-bar button:disabled { opacity: .6; cursor: default; }
+.update-fill {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 0;
+  background: var(--gold); box-shadow: 0 0 8px var(--gold); transition: width .3s linear;
+}
+@keyframes updateIn { from { opacity: 0; transform: translateY(-6px); } }
+
+/* Nok point - mangler kun et mastery-mærke (S- eller bedre) */
+.tile.needs-mark .bar i { background: var(--mark); box-shadow: 0 0 8px var(--mark); animation: markGlow 2.4s ease-in-out infinite; }
+.tile.needs-mark .sub { color: var(--mark); font-weight: 600; }
+@keyframes markGlow { 50% { box-shadow: 0 0 2px var(--mark); opacity: .75; } }

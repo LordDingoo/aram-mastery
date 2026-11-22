@@ -72,7 +72,7 @@ const EXACT = {
   "Kontrolfreak": "Control Freak", "Fangevogter": "Jailer", "Kødskjold": "Meat Shield", "Stålvæg": "Steel Wall",
   "Uigennemtrængelig": "Impenetrable", "Bolværk": "Bulwark", "Frontlinjen": "The Frontline", "Sejrherre": "Conqueror",
   "Lynkrig": "Blitzkrieg", "Hengiven": "Devoted", "Tidsrøver": "Time Sink", "Kaos-elsker": "Chaos Lover", "Klassiker": "Classicist",
-  "Maraton": "Marathon", "Dagens dosis": "Daily Dose", "Terningkaster": "Dice Roller", "Bænkens herre": "Bench Boss", "Veteran": "Veteran",
+  "Maraton": "Marathon", "Guldfeber": "Gold Rush", "ikke godkendt af Riot Games": "not endorsed by Riot Games", "Dagens dosis": "Daily Dose", "Terningkaster": "Dice Roller", "Bænkens herre": "Bench Boss", "Veteran": "Veteran",
   // live: champ select
   "Vælg mellem": "Choose from", "Din champion": "Your champion", "Bænken": "Bench", "Holdkammerater (kan byttes)": "Teammates (can be swapped)",
   "Holdet": "Your team", "ⓘ vejledende": "ⓘ guidance", "Høj": "High", "Middel": "Medium", "Lav": "Low",
@@ -112,6 +112,14 @@ const EXACT = {
     "Everything is stored locally on your computer: saved games, skins, champ select tracking, achievements and settings.",
   "Champion-klassificeringen til holdanalysen kan rettes i": "The champion classification for the team analysis can be edited in",
   "i samme mappe.": "in the same folder.",
+  // random build i champ select-status ("Champ select · ...")
+  "random build sendt til shoppen": "random build sent to the shop",
+  "random build klar (kunne ikke sendes til shoppen)": "random build ready (couldn't be sent to the shop)",
+  "kunne ikke hente items til random build": "couldn't load items for random build",
+  "Kræver S-": "Requires S-",
+  // opdatering
+  "Opdater": "Update", "Prøv igen": "Try again",
+  "Installerer - appen lukker og starter igen om lidt": "Installing - the app will close and restart in a moment",
   // holdråd (backend)
   "Jeres hold ser balanceret ud.": "Your team looks balanced.",
 };
@@ -143,6 +151,11 @@ const RULES = [
   [/^Fordeling af holdets skade: (.+)$/, "Team damage split: $1"],
   [/^Ikke i champ select \((.+)\)$/, "Not in champ select ($1)"],
   [/^Fejl: (.+)$/, "Error: $1"],
+  [/^Kræver (\d+)× S-$/, "Requires $1× S-"],
+  [/^ARAM Mastery (\d+\.\d+\.\d+) er klar$/, "ARAM Mastery $1 is ready"],
+  [/^Henter ARAM Mastery (\d+\.\d+\.\d+)\.\.\.$/, "Downloading ARAM Mastery $1..."],
+  [/^Kunne ikke hente opdateringen \((.*)\)$/, "Couldn't download the update ($1)"],
+  [/^Kunne ikke starte installeren \((.*)\)$/, "Couldn't start the installer ($1)"],
   [/^Følger dit nuværende mastery-mål \(level (\d+)\)\. Hæver du målet, kan levelet gå ned igen\.$/, "Follows your current mastery goal (level $1). If you raise the goal, the level can go down again."],
   [/^Din første mastery med championen · (\d+) level til dit mål$/, (m, n) => `Your first mastery with the champion · ${n} ${plural(n, "level", "levels")} to your goal`],
   [/^(\d+) kampe · nyeste først$/, "$1 games · newest first"],
@@ -210,7 +223,7 @@ const WORDS = Object.entries({
   "din rekord med": "your record with", "din rekord i ARAM": "your ARAM record", "Ny rekord:": "New record:", "Ny rekord!": "New record!",
   "flest kills": "most kills", "flest assists": "most assists", "mest skade": "most damage", "bedste KDA": "best KDA",
   "længste sejrsrække": "longest win streak", "længste tabsrække": "longest loss streak", "sejr(e) i træk": "win(s) in a row",
-  "tab i træk": "losses in a row", "startede med": "started with", "fra bænken": "from the bench", "rerollede": "rerolled",
+  "sejre i træk": "wins in a row", "sejr i træk": "win in a row", "tab i træk": "losses in a row", "1 tab i træk": "1 loss in a row", "startede med": "started with", "fra bænken": "from the bench", "rerollede": "rerolled",
   "Champ select:": "Champ select:", "Låst op": "Unlocked", "Fra level": "From level", "næste:": "next:", "Mastery level": "Mastery level",
   "i alt": "total", "i ARAM": "in ARAM", "kræver": "requires", "købt": "bought", "taget": "taken", "guld": "gold",
   "Sejr": "Win", "Tab": "Loss", "sejre": "wins", "sejr": "win", "kampe": "games", "kamp": "game", "tab": "losses", "point": "points", "Nu:": "Now:",
@@ -236,6 +249,9 @@ function trText(s) {
   for (const [re, rep] of RULES) {
     if (re.test(core)) { core = core.replace(re, rep); return lead + core.replace(WORD_RE, w => WORD_MAP[w]) + trail; }
   }
+  // Sammensat af dele med " · " (fx "Altid med · Guld"): oversæt hver del for sig, så hele
+  // navne og mønstre stadig rammes i stedet for kun enkeltord.
+  if (core.includes(" · ")) return lead + core.split(" · ").map(trText).join(" · ") + trail;
   return lead + core.replace(WORD_RE, w => WORD_MAP[w]) + trail;
 }
 

@@ -57,3 +57,17 @@ Name: "{autodesktop}\ARAM Mastery"; Filename: "{app}\ARAM Mastery.exe"; Tasks: d
 
 [Run]
 Filename: "{app}\ARAM Mastery.exe"; Description: "{cm:LaunchProgram,ARAM Mastery}"; Flags: nowait postinstall skipifsilent
+; Opdatering startet fra appen (/UPDATE): start den nye version igen, når installationen er færdig.
+; --after-update får den til at vente, til den gamle version er helt lukket.
+Filename: "{app}\ARAM Mastery.exe"; Parameters: "--after-update"; Flags: nowait; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 1 to ParamCount do
+    if CompareText(ParamStr(i), '/UPDATE') = 0 then
+      Result := True;
+end;

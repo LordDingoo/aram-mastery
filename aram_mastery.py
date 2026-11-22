@@ -47,6 +47,7 @@ import webview  # noqa: E402  (skal importeres efter unblock_app_files)
 
 import core
 import stats
+import updater
 
 WEB_DIR = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "web")
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -77,6 +78,9 @@ class Backend:
         self.postgame = None          # den kamp der lige er slut (til "efter kampen")
         self.last_phase = None
         self.ach_key = None
+        self.updater = updater.Updater(core.VERSION)
+        if not isinstance(source, core.DemoSource):
+            self.updater.check_async()
         threading.Thread(target=self.worker, daemon=True).start()
 
     def worker(self):
@@ -369,7 +373,7 @@ class Backend:
         for cid in ids:
             name, level, points, owned, until = self.source.info(cid)
             champs[cid] = {"id": cid, "name": name, "level": level, "points": points,
-                           "owned": owned, "until": until,
+                           "owned": owned, "until": until, "progress": round(self.source.level_progress(cid), 3),
                            # Riots nye system: mange levels kræver også mastery-mærker (S- eller bedre)
                            "marks": self.source.mastery.get(cid, {}).get("markRequiredForNextLevel", 0)}
         return {
@@ -397,6 +401,7 @@ class Backend:
                                  sum(a["maxLevel"] for a in self.achievements)],
             "settings": self.public_settings(),
             "version": core.VERSION,
+            "update": self.updater.public(),
             "dataDir": core.DATA_DIR,
         }
 
@@ -462,6 +467,15 @@ class Backend:
                 pass
         return {"matches": games, "favorite": fav or 0, "favoriteName": fav_name,
                 "favoriteLearned": learned, "modes": core.MODE_NAMES}
+
+    def quit_for_update(self):
+        """Lukker appen, så installeren kan lægge den nye version ind. Lukker vinduet pænt;
+        hænger noget, afsluttes processen alligevel efter et par sekunder."""
+        threading.Timer(3, lambda: os._exit(0)).start()
+        try:
+            self.window.destroy()
+        except Exception:
+            os._exit(0)
 
     def apply_settings(self, data):
         if "target_level" in data:
@@ -585,8 +599,11 @@ def make_handler(backend):
             self.send(b"not found", "text/plain", code=404)
 
         def do_POST(self):
-            if self.path != "/api/settings" or self.headers.get("X-Token") != backend.token:
+            if self.path not in ("/api/settings", "/api/update") or self.headers.get("X-Token") != backend.token:
                 return self.send(b"forbidden", "text/plain", code=403)
+            if self.path == "/api/update":
+                backend.updater.start(backend.quit_for_update)
+                return self.json({"update": backend.updater.public()})
             length = int(self.headers.get("Content-Length", 0))
             try:
                 backend.apply_settings(json.loads(self.rfile.read(length) or b"{}"))
@@ -595,6 +612,50 @@ def make_handler(backend):
                 self.send(str(e).encode(), "text/plain", code=400)
 
     return Handler
+
+
+# ---------------------------------------------------------------- kun én app ad gangen
+#
+# En navngivet mutex i Windows: findes den allerede, kører appen, og så hentes det åbne
+# vindue frem i stedet for at åbne et nyt. Efter en opdatering (--after-update) venter den
+# nye version i stedet, til den gamle har sluppet mutexen - så der aldrig er to oppe.
+
+MUTEX_NAME = "Local\\ARAMMasteryApp"
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.CreateMutexW.restype = ctypes.c_void_p
+_kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+
+
+def single_instance(wait_seconds=0.0):
+    """Returnerer mutex-håndtaget, eller None hvis en anden ARAM Mastery stadig kører."""
+    deadline = time.time() + wait_seconds
+    while True:
+        handle = _kernel32.CreateMutexW(None, False, MUTEX_NAME)
+        if ctypes.get_last_error() != 183:          # 183 = ERROR_ALREADY_EXISTS
+            return handle
+        _kernel32.CloseHandle(handle)
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.25)
+
+
+def focus_running_app():
+    """Henter det åbne ARAM Mastery-vindue frem."""
+    user32 = ctypes.windll.user32
+    found = []
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def visit(hwnd, _):
+        n = user32.GetWindowTextLengthW(ctypes.c_void_p(hwnd))
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, n + 1)
+        if user32.IsWindowVisible(ctypes.c_void_p(hwnd)) and re.fullmatch(r"ARAM Mastery \d+\.\d+\.\d+", buf.value):
+            found.append(hwnd)
+        return True
+    user32.EnumWindows(proto(visit), None)
+    for hwnd in found[:1]:
+        user32.ShowWindow(ctypes.c_void_p(hwnd), 9)          # SW_RESTORE
+        user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
 
 
 def dark_titlebar(window):
@@ -610,7 +671,13 @@ def dark_titlebar(window):
 
 
 def main():
-    source = core.DemoSource() if "--demo" in sys.argv else core.LiveSource()
+    demo = "--demo" in sys.argv
+    if not demo:   # demo-tilstand må gerne køre ved siden af (til udvikling)
+        mutex = single_instance(wait_seconds=60 if "--after-update" in sys.argv else 0)
+        if mutex is None:
+            focus_running_app()
+            return
+    source = core.DemoSource() if demo else core.LiveSource()
     backend = Backend(source)
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(backend))
     threading.Thread(target=server.serve_forever, daemon=True).start()

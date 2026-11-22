@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.5.4"
+VERSION = "2.6.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -427,17 +427,22 @@ class LiveSource:
                             n.get("championPointsGained"),
                             # level-up via mastery-mærke kan stå i levelUpList i stedet for flaget
                             n.get("championLevelUp") or self.own_level_up(n),
-                            n.get("championPointsUntilNextLevelAfterGame")))
+                            n.get("championPointsUntilNextLevelAfterGame"),
+                            n.get("championPointsSinceLastLevelBeforeGame"),
+                            n.get("championPointsUntilNextLevelBeforeGame"),
+                            n.get("bonusChampionPointsGained")))
         except Exception:
             pass
         try:   # findes kun mens end-of-game-skærmen er der
             u = self.lcu.get("/lol-end-of-game/v1/champion-mastery-updates")
             updates.append((u, u.get("level"), u.get("pointsBeforeGame"), u.get("pointsGained"),
-                            u.get("hasLeveledUp") or self.own_level_up(u), u.get("pointsUntilNextLevelAfterGame")))
+                            u.get("hasLeveledUp") or self.own_level_up(u), u.get("pointsUntilNextLevelAfterGame"),
+                            u.get("pointsSinceLastLevelBeforeGame"), u.get("pointsUntilNextLevelBeforeGame"),
+                            u.get("bonusPointsGained")))
         except Exception:
             pass
         changed = False
-        for raw, level, before, gained, level_up, until in updates:
+        for raw, level, before, gained, level_up, until, since_before, until_before, bonus in updates:
             cid, game = raw.get("championId") or 0, raw.get("gameId") or 0
             if not (cid and game) or raw.get("puuid") not in ("", None, self.puuid):
                 continue
@@ -449,7 +454,9 @@ class LiveSource:
             if level_up and level <= client_level:
                 level = client_level + 1
             self.fixes[key] = {"gameId": game, "level": level,
-                               "points": (before or 0) + (gained or 0), "until": until or 0}
+                               "points": (before or 0) + (gained or 0), "until": until or 0,
+                               "since": self.since_after(level_up, since_before, until_before, until,
+                                                         (gained or 0) + (bonus or 0))}
             changed = True
             save_json(DEBUG_FILE, raw)   # til fejlfinding: den sidste rå opdatering
             # Til "efter kampen": hvor mange mastery-point kampen gav
@@ -458,6 +465,15 @@ class LiveSource:
                                         "grade": raw.get("playerGrade") or raw.get("grade") or ""}
         if changed:
             save_json(FIXES_FILE, self.fixes)
+
+    @staticmethod
+    def since_after(level_up, since_before, until_before, until_after, gained):
+        """Point siden sidste level efter kampen (til bjælken mod næste level)."""
+        if since_before is None or until_before is None:
+            return None
+        if not level_up:     # samme level: spændet er det samme, så det er bare forskellen
+            return max(0, since_before + until_before - (until_after or 0))
+        return max(0, gained - until_before)
 
     def apply_fixes(self):
         prefix = f"{self.puuid}:"
@@ -470,10 +486,27 @@ class LiveSource:
                 del self.fixes[key]          # klienten har selv de nye tal nu
                 save_json(FIXES_FILE, self.fixes)
                 continue
+            same_level = m.get("championLevel", 0) >= fix["level"]
+            if fix.get("since") is not None:
+                m["championPointsSinceLastLevel"] = fix["since"]
+            elif same_level and m.get("championPointsSinceLastLevel") is not None:
+                m["championPointsSinceLastLevel"] += m.get("championPointsUntilNextLevel", 0) - fix["until"]
+            else:
+                m.pop("championPointsSinceLastLevel", None)    # ukendt efter level op
             m["championLevel"] = max(m.get("championLevel", 0), fix["level"])
             m["championPoints"] = fix["points"]
             m["championPointsUntilNextLevel"] = fix["until"]
             self.mastery[cid] = m
+
+    def level_progress(self, champ_id):
+        """0..1: hvor langt championen er mod næste mastery-level."""
+        m = self.mastery.get(champ_id, {})
+        until, since = m.get("championPointsUntilNextLevel", 0), m.get("championPointsSinceLastLevel")
+        if until <= 0:      # nok point - mangler kun evt. mastery-mærker
+            return 1.0 if m.get("championLevel", 0) else 0.0
+        if not since:
+            return 0.0
+        return since / (since + until)
 
     def icon(self, champ_id):
         """PNG-bytes for et champion-ikon. Gemmes på disken, så de kun hentes én gang."""
@@ -1006,7 +1039,12 @@ class DemoSource(LiveSource):
                        10: "Kayle", 11: "Master Yi", 12: "Alistar", 13: "Ryze", 14: "Sion"}
         self.mastery = {1: {"championLevel": 12, "championPoints": 140233},
                         22: {"championLevel": 7, "championPoints": 61200,
-                             "championPointsUntilNextLevel": 4800},
+                             "championPointsUntilNextLevel": 4800, "championPointsSinceLastLevel": 6200},
+                        51: {"championLevel": 4, "championPoints": 15000,
+                             "championPointsUntilNextLevel": 6600, "championPointsSinceLastLevel": 9000},
+                        64: {"championLevel": 6, "championPoints": 40000,
+                             "championPointsUntilNextLevel": 0, "championPointsSinceLastLevel": 11000,
+                             "markRequiredForNextLevel": 1},
                         103: {"championLevel": 10, "championPoints": 98000},
                         86: {"championLevel": 3, "championPoints": 9100},
                         99: {"championLevel": 15, "championPoints": 260500},

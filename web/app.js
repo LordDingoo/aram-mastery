@@ -85,6 +85,43 @@ function itemsHTML(items) {
   return `<div class="row-items">${items.map(id => id ? `<img src="${item(id)}" alt="" loading="lazy">` : "<i></i>").join("")}</div>`;
 }
 
+// ---------------------------------------------------------------- opdatering
+//
+// Backenden tjekker GitHub ved opstart. Er der en nyere version, vises en bjælke under
+// toppen. "Opdater" henter installeren, appen lukker, og den nye version starter selv.
+
+let updateKey = "";
+function updateBar() {
+  const u = S.update, bar = $("#update-bar");
+  bar.hidden = !u;
+  if (!u) return;
+  const key = `${u.state}|${u.version}|${u.error}`;
+  if (key !== updateKey) {
+    updateKey = key;
+    const busy = u.state === "downloading" || u.state === "installing";
+    const text = {
+      available: `ARAM Mastery ${u.version} er klar`,
+      downloading: `Henter ARAM Mastery ${u.version}...`,
+      installing: "Installerer - appen lukker og starter igen om lidt",
+      error: u.error,
+    }[u.state] || "";
+    bar.className = `update-bar ${u.state}`;
+    bar.innerHTML = `<span class="update-text">${esc(text)}</span>
+      ${busy ? "" : `<button id="update-go">${u.state === "error" ? "Prøv igen" : "Opdater"}</button>`}
+      <i class="update-fill"></i>`;
+    const go = $("#update-go");
+    if (go) go.addEventListener("click", startUpdate);
+  }
+  $(".update-fill", bar).style.width = `${u.state === "installing" ? 100 : u.state === "downloading" ? u.progress * 100 : 0}%`;
+}
+async function startUpdate() {
+  $("#update-go").disabled = true;
+  try {
+    const r = await fetch("/api/update", { method: "POST", headers: { "X-Token": TOKEN } });
+    if (r.ok) { S.update = (await r.json()).update; updateBar(); }
+  } catch {}
+}
+
 // ---------------------------------------------------------------- polling
 
 async function poll() {
@@ -150,6 +187,7 @@ function render() {
   if (S.target) $("#target").textContent = S.target;
   if (S.version) document.title = `ARAM Mastery ${S.version}`;
   updateNav();
+  updateBar();
   showToasts();
   checkCelebrations();
 
@@ -257,7 +295,7 @@ function drawGrid(animate = false) {
     ids.sort((a, b) => dir * ((champ(a).level - champ(b).level) || (champ(a).points - champ(b).points)));
   }
   window.champOrder = ids;   // til "næste/forrige champion" på champion-siden
-  const key = JSON.stringify([ids, ids.map(id => [champ(id).level, champ(id).points, champ(id).owned]), S.target]);
+  const key = JSON.stringify([ids, ids.map(id => [champ(id).level, champ(id).points, champ(id).owned, champ(id).progress]), S.target]);
   if (key === gridKey) return;
   const first = gridKey === "";
   gridKey = key;
@@ -269,9 +307,12 @@ function drawGrid(animate = false) {
 function tileHTML(id, i, animate, badges = []) {
   const c = champ(id);
   const done = c.level >= S.target;
-  const cls = done ? "done" : c.owned ? "todo" : "unowned";
-  const sub = !c.owned ? "Ikke ejet" : done ? "Klaret ✓" : `Mangler ${S.target - c.level} level`;
-  const frac = Math.min(c.level / S.target, 1) * 100;
+  // Nok point, men Riot kræver også et mastery-mærke (S- eller bedre i en kamp) for næste level
+  const needsMark = c.owned && !done && c.marks > 0 && c.until <= 0;
+  const cls = (done ? "done" : c.owned ? "todo" : "unowned") + (needsMark ? " needs-mark" : "");
+  const sub = !c.owned ? "Ikke ejet" : done ? "Klaret ✓"
+    : needsMark ? (c.marks === 1 ? "Kræver S-" : `Kræver ${c.marks}× S-`) : `Mangler ${S.target - c.level} level`;
+  const frac = (c.progress || 0) * 100;    // fremgang mod næste mastery-level
   return `<div class="tile ${cls}${animate ? " anim" : ""}${badges.length ? " recommended" : ""}" data-id="${id}"
       ${badges.length ? `data-badges="${esc(badges.join(", "))}"` : ""} style="--i:${Math.min(i, 40)}">
     <div class="icon"><img src="${icon(id)}" alt="" loading="lazy"></div>
