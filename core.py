@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.7.0"
+VERSION = "2.7.1"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -680,7 +680,9 @@ class LiveSource:
         if not getattr(self, "puuid", None):
             return
         mates = self.load_mates()
-        missing = [gid for gid in getattr(self, "matches", {}) if gid not in mates and gid not in self.mates_failed]
+        # Kampe hentet med 2.7.0 mangler championen ("champ") - de hentes igen.
+        missing = [gid for gid in getattr(self, "matches", {})
+                   if gid not in self.mates_failed and (gid not in mates or any("champ" not in p for p in mates[gid]))]
         if not missing:
             return
         missing.sort(key=lambda gid: -self.matches[gid].get("time", 0))   # nyeste først
@@ -695,19 +697,21 @@ class LiveSource:
             save_json(self.mates_path, self.mates)
             # Siden hentes kun igen, når alt er hentet (eller for hver 15.), så dashboardet
             # ikke tegnes om hvert sekund under den første indlæsning.
-            left = len(missing) - len(new)
-            if left == 0 or len(self.mates) % 15 < len(new):
+            done = getattr(self, "mates_fetched", 0)
+            self.mates_fetched = done + len(new)
+            if len(missing) == len(new) or self.mates_fetched // 15 != done // 15:
                 self.mates_rev += 1
 
     def fetch_mates(self, game_id):
         g = self.lcu.get(f"/lol-match-history/v1/games/{game_id}")
         who = {pi["participantId"]: pi.get("player", {}) for pi in g.get("participantIdentities", [])}
         team = {p["participantId"]: p.get("teamId") for p in g.get("participants", [])}
+        champ = {p["participantId"]: p.get("championId", 0) for p in g.get("participants", [])}
         mine = next((team.get(pid) for pid, pl in who.items() if pl.get("puuid") == self.puuid), None)
         if mine is None:
             raise ValueError("fandt ikke mig selv i kampen")
         return [{"puuid": pl["puuid"], "name": pl.get("gameName") or pl.get("summonerName") or "",
-                 "tag": pl.get("tagLine") or ""}
+                 "tag": pl.get("tagLine") or "", "champ": champ.get(pid, 0)}
                 for pid, pl in who.items()
                 if team.get(pid) == mine and pl.get("puuid") and pl["puuid"] != self.puuid]
 
@@ -1200,12 +1204,16 @@ class DemoSource(LiveSource):
             friends = [("demo-1", "Poro Enjoyer", "EUW", .55), ("demo-2", "Bridge Troll", "1234", .3),
                        ("demo-3", "Snowball King", "EUW", .12), ("demo-4", "Ice Queen", "DK", .04)]
             self.mates = {}
+            mains = {"demo-1": [157, 238, 103], "demo-2": [412, 86], "demo-3": [99, 1, 51], "demo-4": [103, 22]}
+            pool = list(self.champs)
             for m in self.matches.values():
                 gid = str(m["id"])
-                row = [{"puuid": p, "name": n, "tag": t} for p, n, t, chance in friends if rnd.random() < chance]
+                row = [{"puuid": p, "name": n, "tag": t,
+                        "champ": rnd.choice(mains[p]) if rnd.random() < .6 else rnd.choice(pool)}
+                       for p, n, t, chance in friends if rnd.random() < chance]
                 while len(row) < 4:
                     k = rnd.randint(1, 10 ** 6)
-                    row.append({"puuid": f"rnd-{k}", "name": f"Spiller{k % 9000}", "tag": "EUW"})
+                    row.append({"puuid": f"rnd-{k}", "name": f"Spiller{k % 9000}", "tag": "EUW", "champ": rnd.choice(pool)})
                 self.mates[gid] = row
             self.mates_rev = 1
         return self.mates

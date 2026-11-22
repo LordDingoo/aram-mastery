@@ -55,8 +55,8 @@ function drawDashboard(fresh) {
       <summary>ARAM-statistik</summary>
       ${aramStatsHTML(d)}
     </details>`;
-  const more = $("#mates-more");
-  if (more) more.addEventListener("click", () => { matesAll = !matesAll; drawDashboard(false); });
+  view.classList.toggle("calm", !fresh);
+  bindMatesMore();
   $$("details[data-fold]").forEach(el => el.addEventListener("toggle", () => {
     const f = load("folds", {}); f[el.dataset.fold] = el.open; save("folds", f);
   }));
@@ -86,10 +86,19 @@ function matesHTML(d) {
   }
   const shown = matesAll ? list : list.slice(0, MATES_SHOWN);
   const hue = s => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+  // Bedste makker (højeste winrate, mindst 50 %) lyser guld i stedet for grønt.
+  const best = list.reduce((b, p) => (p.winrate >= .5 && (!b || p.winrate > b.winrate) ? p : b), null);
   const rows = shown.map((p, i) => {
     const wr = Math.round(p.winrate * 100);
-    return `<div class="mate" style="--i:${i};--h:${hue(p.name + p.tag)}" data-tip="Sidst spillet sammen ${shortDate(p.last)}">
-      <span class="mate-av">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>
+    const glow = p === best ? "m-best" : p.winrate >= .5 ? "m-up" : "m-down";
+    const tip = p.topChamp
+      ? `Spiller oftest ${champName(p.topChamp)} med dig (${p.topChampGames} ${p.topChampGames === 1 ? "kamp" : "kampe"}) · Sidst spillet sammen ${shortDate(p.last)}`
+      : `Sidst spillet sammen ${shortDate(p.last)}`;
+    const av = p.topChamp
+      ? `<img class="mate-av" src="${icon(p.topChamp)}" alt="">`
+      : `<span class="mate-av">${esc((p.name || "?").trim().charAt(0).toUpperCase())}</span>`;
+    return `<div class="mate ${glow}${p.topChamp ? " has-art" : ""}" style="--i:${i};--h:${hue(p.name + p.tag)}${p.topChamp ? `;--art:url('${splash(p.topChamp)}')` : ""}" data-tip="${esc(tip)}">
+      ${av}
       <div class="mate-name"><b>${esc(p.name)}</b><span>#${esc(p.tag)}</span></div>
       <div class="mate-rec"><b>${p.games} kampe sammen</b><span><i class="good">${p.wins} ${p.wins === 1 ? "sejr" : "sejre"}</i> · <i class="bad">${p.losses} tab</i></span></div>
       <div class="mate-wr ${p.winrate >= .5 ? "good" : "bad"}"><div class="wr-bar"><i style="width:${wr}%"></i></div><b>${wr}%</b></div>
@@ -98,7 +107,21 @@ function matesHTML(d) {
   const more = list.length > MATES_SHOWN
     ? `<button class="mates-more" id="mates-more">${matesAll ? "Vis færre" : `Vis alle ${list.length}`}</button>` : "";
   return `<div class="section-title">Spillet med</div>
-    <section class="glass mates">${rows}${more}${note}</section>`;
+    <section class="glass mates" id="mates">${rows}${more}${note}</section>`;
+}
+
+// "Vis alle"/"Vis færre" tegner kun listen om - ikke hele dashboardet.
+function bindMatesMore() {
+  const more = $("#mates-more");
+  if (!more) return;
+  more.addEventListener("click", () => {
+    matesAll = !matesAll;
+    const box = document.createElement("div");
+    box.innerHTML = matesHTML(dash);
+    $("#mates").replaceWith(box.querySelector(".mates"));
+    $$("#mates .mate").forEach((el, i) => { if (i < MATES_SHOWN) el.style.animation = "none"; });
+    bindMatesMore();
+  });
 }
 
 function masteryBlock(d) {

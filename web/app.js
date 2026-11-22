@@ -206,7 +206,7 @@ function render() {
   else next = tab === "live" && !isLive() ? "dashboard" : tab;
 
   const fresh = next !== current;
-  if (fresh) { current = next; gridKey = ""; hideWave(true); view.scrollTop = 0; }
+  if (fresh) { current = next; gridKey = ""; hideWave(true); view.scrollTop = 0; view.classList.remove("calm"); }
   const [kind, arg] = next.split(":");
   const renderers = {
     waiting: renderWaiting, champions: renderChampions, live: renderLive, dashboard: renderDashboard,

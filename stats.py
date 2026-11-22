@@ -144,12 +144,21 @@ def teammates(games, mates, min_games=3):
     rows = {}
     for m in chrono(games):
         for p in mates.get(str(m["id"]), []):
-            r = rows.setdefault(p["puuid"], {"games": 0, "wins": 0})
+            r = rows.setdefault(p["puuid"], {"games": 0, "wins": 0, "champs": {}})
             r.update(name=p.get("name", ""), tag=p.get("tag", ""), last=m["time"])
             r["games"] += 1
             r["wins"] += int(bool(m["win"]))
-    out = [dict(r, losses=r["games"] - r["wins"], winrate=r["wins"] / r["games"])
-           for r in rows.values() if r["games"] >= min_games]
+            if p.get("champ"):
+                r["champs"][p["champ"]] = r["champs"].get(p["champ"], 0) + 1
+    out = []
+    for r in rows.values():
+        if r["games"] < min_games:
+            continue
+        champs = r.pop("champs")
+        # Mest spillede champion med dig (0 hvis kampene er hentet uden champion).
+        top = max(reversed(list(champs.items())), key=lambda kv: kv[1], default=(0, 0))
+        out.append(dict(r, losses=r["games"] - r["wins"], winrate=r["wins"] / r["games"],
+                        topChamp=top[0], topChampGames=top[1]))
     return sorted(out, key=lambda r: (-r["games"], -r["winrate"], -r["last"]))
 
 

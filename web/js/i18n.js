@@ -140,6 +140,7 @@ const RULES = [
   [/^(\d+) (sejr|sejre)$/, (m, n) => `${n} ${plural(n, "win", "wins")}`],
   [/^(\d+) tab$/, (m, n) => `${n} ${plural(n, "loss", "losses")}`],
   [/^Vis alle (\d+)$/, "Show all $1"],
+  [/^Spiller oftest (.+) med dig \((\d+) (kamp|kampe)\)$/, (m, c, n) => `Plays ${c} most with you (${n} ${plural(n, "game", "games")})`],
   [/^Sidst spillet sammen (.+)$/, "Last played together $1"],
   [/^Henter holdkammerater fra (\d+) (kamp|kampe)\.\.\.$/, (m, n) => `Fetching teammates from ${n} ${plural(n, "game", "games")}...`],
   [/^\/ (\d+)\s+champions på mastery (\d+)$/, "/ $1  champions at mastery $2"],

@@ -556,41 +556,70 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .pct-sm { font: 700 17px "Cinzel", serif; color: var(--gold-hi); }
 .mastery-mini .progress { margin: 9px 0 8px; height: 9px; }
 
-/* "Spillet med" på dashboardet */
-.mates { padding: 6px; margin-bottom: 14px; }
+/* "Spillet med" på dashboardet: hver række har splash art af personens mest spillede
+   champion til højre og et lys i winrate-farven (grøn, orange - guld for den bedste). */
+.mates { padding: 6px; margin-bottom: 14px; display: grid; gap: 5px; }
 .mate {
-  display: grid; grid-template-columns: 38px minmax(0, 1.3fr) minmax(0, 1fr) 150px; align-items: center; gap: 12px;
-  padding: 8px 10px; border-radius: 9px; animation: tileIn .45s var(--ease) both; animation-delay: calc(var(--i) * 45ms);
-  transition: background .2s;
+  --glow: 70, 201, 123;
+  position: relative; isolation: isolate; overflow: hidden;
+  display: grid; grid-template-columns: 40px minmax(0, 1.3fr) minmax(0, 1fr) 150px; align-items: center; gap: 12px;
+  padding: 9px 12px; border-radius: 9px; border: 1px solid rgba(var(--glow), .14);
+  background: rgba(11, 15, 23, .55);
+  animation: tileIn .45s var(--ease) both; animation-delay: calc(var(--i) * 45ms);
+  transition: border-color .25s, transform .25s var(--ease);
 }
-.mate + .mate { border-top: 1px solid var(--line-soft); }
-.mate:hover { background: rgba(200, 170, 110, .06); }
+.mate.m-down { --glow: 232, 163, 61; }
+.mate.m-best { --glow: 200, 170, 110; border-color: rgba(200, 170, 110, .35); }
+.mate::before {     /* splash art, tonet ud mod venstre så teksten kan læses */
+  content: ""; position: absolute; inset: 0; z-index: -2; background: var(--art, none) right 22% / 62% auto no-repeat;
+  opacity: .6; transition: opacity .3s, background-size .6s var(--ease);
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 75%); mask-image: linear-gradient(90deg, transparent 30%, #000 75%);
+}
+.mate::after {      /* lys i winrate-farven fra højre + tynd kant */
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgba(10, 14, 22, .2) 40%, rgba(10, 14, 22, .55) 70%, rgba(var(--glow), .2) 100%);
+  box-shadow: inset -3px 0 0 rgba(var(--glow), .85);
+}
+.mate:hover { border-color: rgba(var(--glow), .5); transform: translateX(2px); }
+.mate:hover::before { opacity: .8; background-size: 66% auto; }
+.mate.m-best .mate-wr b { color: var(--gold-hi); text-shadow: 0 0 10px rgba(200, 170, 110, .6); }
+.mate.m-best .wr-bar i { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
 .mate-av {
-  width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
-  font: 800 16px "Cinzel", serif; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; object-fit: cover;
+  font: 700 16px "Segoe UI", system-ui, sans-serif; color: #fff;
   background: radial-gradient(circle at 30% 25%, hsl(var(--h) 60% 62%), hsl(var(--h) 55% 30%));
-  box-shadow: 0 0 0 1.5px var(--gold-lo), 0 0 12px hsl(var(--h) 60% 40% / .35);
+  box-shadow: 0 0 0 2px rgba(var(--glow), .8), 0 0 12px rgba(var(--glow), .35);
 }
 .mate-name { min-width: 0; }
-.mate-name b { display: block; font: 700 14px "Cinzel", serif; color: var(--gold-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Almindelig skrift til navne: Cinzel har ingen små bogstaver og spreder specialtegn ud */
+.mate-name b { display: block; font-size: 14.5px; font-weight: 700; color: var(--gold-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
 .mate-name span, .mate-rec span { font-size: 11.5px; color: var(--muted); }
-.mate-rec b { display: block; font-size: 13px; font-weight: 600; }
+.mate-rec b { display: block; font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
 .mate-rec i { font-style: normal; }
 .mate-wr { display: flex; align-items: center; gap: 9px; }
-.mate-wr b { font: 700 15px "Cinzel", serif; min-width: 42px; text-align: right; }
-.wr-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.mate-wr b { font: 700 16px "Cinzel", serif; min-width: 44px; text-align: right; text-shadow: 0 1px 4px rgba(0, 0, 0, .9); }
+.wr-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, .45); overflow: hidden; }
 .wr-bar i { display: block; height: 100%; border-radius: 3px; background: currentColor; box-shadow: 0 0 8px currentColor; }
 .mates-more {
-  display: block; width: 100%; margin-top: 4px; padding: 7px; border: 0; border-top: 1px solid var(--line-soft);
-  background: none; color: var(--gold); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 0 0 9px 9px;
+  display: block; width: 100%; padding: 7px; border: 0;
+  background: none; color: var(--gold); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 8px;
 }
 .mates-more:hover { background: rgba(200, 170, 110, .08); }
 .mates-empty, .mates-note { margin: 8px 10px; }
 .mates-empty:empty { display: none; }
-@media (max-width: 640px) {
-  .mate { grid-template-columns: 34px minmax(0, 1fr) 96px; }
-  .mate-rec { display: none; }
+/* Smalt vindue (appen er 620 px bred): kampe og sejre/tab under navnet i stedet for en egen kolonne */
+@media (max-width: 700px) {
+  .mate { grid-template-columns: 40px minmax(0, 1fr) 118px; grid-template-areas: "av name wr" "av rec wr"; row-gap: 2px; }
+  .mate::before { background-size: 75% auto; }
+  .mate:hover::before { background-size: 79% auto; }
+  .mate-av { grid-area: av; }
+  .mate-name { grid-area: name; display: flex; align-items: baseline; gap: 6px; }
+  .mate-rec { grid-area: rec; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  .mate-rec b { display: inline; font-size: 12.5px; }
+  .mate-wr { grid-area: wr; }
 }
+/* Når dashboardet tegnes om (ikke første gang), skal rækkerne ikke flyve ind igen */
+.calm .mate, .calm .match { animation: none; }
 
 .fold { margin-top: 10px; padding: 0; overflow: hidden; }
 .fold summary {
