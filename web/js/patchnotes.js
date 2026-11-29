@@ -4,6 +4,15 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "2.8.3", date: "2026-11-30",
+    da: ["Bedre anbefaling i champ select", [
+      "Nyt kort: \"Tættest på næste mastery-level\" viser de 3 champions med færrest point til deres næste level, med fremskridt, manglende mastery-mærker og din winrate.",
+      "Anbefalingerne tæller kun champions, du faktisk kan få: dem du har fået, og bænk eller holdkammerater, du selv ejer.",
+      "\"Best Overall\" er fjernet."]],
+    en: ["Better champ select recommendation", [
+      "New card: \"Closest to the next mastery level\" shows the 3 champions with the fewest points to their next level, with progress, missing mastery marks and your win rate.",
+      "Recommendations only count champions you can actually get: the ones you were given, and bench or teammates you own yourself.",
+      "\"Best Overall\" has been removed."]] },
   { v: "2.8.2", date: "2026-11-22",
     da: ["Oprydning efter opdatering", ["Appen sletter selv de installere, den har hentet til opdateringer, når de er installeret. Gamle installere bliver også ryddet op."]],
     en: ["Cleanup after updating", ["The app deletes the installers it downloaded for updates once they're installed. Old installers are cleaned up too."]] },

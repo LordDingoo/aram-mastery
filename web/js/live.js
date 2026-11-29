@@ -1,11 +1,10 @@
 // Live-fanen: champ select (holdanalyse, anbefalinger, sammenligning og felterne),
 // kamp-skærmen med live-tal og efter-kampen-siden.
 
+// "Mastery Priority" vises i mastery-kortet; de to andre som chips ved siden af Sammenlign.
 const BADGE_INFO = {
-  "Best Overall": "Bedst samlet ud fra din winrate, KDA, erfaring og mastery",
   "Best Win Rate": "Højeste personlige winrate (mindst 3 kampe)",
   "Most Played": "Den du har spillet flest ARAM-kampe med",
-  "Mastery Priority": "Tættest på dit mastery-mål",
 };
 
 function renderLive(fresh) {
@@ -20,7 +19,7 @@ function renderLive(fresh) {
   const cs = S.champSelect || {};
   const cands = cs.candidates || {};
   const badgesFor = id => (cands[id] || {}).badges || [];
-  view.innerHTML = teamHTML(cs.team) + recsHTML(cands) +
+  view.innerHTML = teamHTML(cs.team) + masteryHTML(cands) + recsHTML(cands) +
     (ui.compare ? compareHTML(cands) : "") +
     S.sections.filter(([, ids]) => ids.length).map(([title, ids]) => {
       const ordered = [...ids].sort((a, b) =>
@@ -50,6 +49,30 @@ function teamHTML(t) {
       ${meter("Engage", t.engage)}
       ${meter("Utility", t.utility)}
     </div>
+  </section>`;
+}
+
+// Den champion, du kan ende med, der er tættest på sit næste mastery-level (færrest point
+// tilbage). Level 0 tæller ikke med - én kamp giver level 1.
+function masteryHTML(cands) {
+  const ids = Object.keys(cands).filter(id => cands[id].eligible && cands[id].level >= 1 && champ(id));
+  if (!ids.length) return "";
+  ids.sort((a, b) => (cands[a].pointsLeft - cands[b].pointsLeft) || ((cands[b].winrate || 0) - (cands[a].winrate || 0)));
+  const row = (id, i) => {
+    const c = cands[id], lv = champ(id).level;
+    const wr = c.games ? `${pct(c.winrate)} winrate i ${c.games} ${c.games === 1 ? "kamp" : "kampe"}` : "Ikke spillet i ARAM endnu";
+    const left = c.pointsLeft > 0 ? `${fmt(c.pointsLeft)} point tilbage` : "Nok point";
+    return `<div class="mp-row${i === 0 ? " top" : ""}" data-champ="${id}">
+      <img src="${icon(id)}" alt="">
+      <div class="mp-body">
+        <div class="mp-line"><b>${esc(champName(id))}</b>${i === 0 ? `<span class="mp-tag">Bedste bud</span>` : ""}<span class="mp-lv">Level ${lv} → ${lv + 1}</span></div>
+        <div class="mbar"><i style="width:${Math.max(2, Math.round(c.progress * 100))}%"></i></div>
+        <div class="mp-line small"><span class="mp-left">${left}</span>${c.marks ? `<span class="mp-mark" data-tip="Næste level kræver også S- eller bedre i en kamp">+ ${c.marks} ${c.marks === 1 ? "mastery-mærke" : "mastery-mærker"}</span>` : ""}<span class="muted">${wr}</span></div>
+      </div></div>`;
+  };
+  return `<section class="glass mastery-card">
+    <div class="tc-head"><h3>Tættest på næste mastery-level</h3><span class="muted small" data-tip="Kun champions du kan ende med: dem du har fået, og bænk eller holdkammerater du selv ejer.">ⓘ kan vælges</span></div>
+    <div class="mp-list">${ids.slice(0, 3).map(row).join("")}</div>
   </section>`;
 }
 

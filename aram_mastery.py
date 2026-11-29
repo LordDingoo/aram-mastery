@@ -307,40 +307,43 @@ class Backend:
             my_champ = current["rec"]["final"]
         team_ids = [c for c in [my_champ] + team if c]
         return {"team": team_analysis([self.source.champ_class(c) for c in team_ids]),
-                "candidates": self.recommendations(list(dict.fromkeys(options + mine + bench + team)))}
+                "candidates": self.recommendations(list(dict.fromkeys(options + mine + bench + team)),
+                                                   given=set(options + mine))}
 
-    def recommendations(self, cands):
-        """Personlige tal for de champions man kan få, og små anbefalingsmærker."""
+    def recommendations(self, cands, given=()):
+        """Personlige tal for de champions i champ select, og små anbefalingsmærker.
+
+        Mærkerne gives kun til champions, man faktisk kan ende med: dem man har fået
+        (eller kan vælge imellem), og bænk/holdkammerater, man selv ejer - man kan ikke
+        tage eller bytte til en champion, man ikke ejer."""
         table = stats.champ_table(self.all_matches())
+        target = core.TARGET_LEVEL
         out = {}
         for cid in cands:
             name, level, points, owned, until = self.source.info(cid)
             s = table.get(cid, {"games": 0})
             out[cid] = {"games": s["games"], "winrate": s.get("winrate"), "kda": s.get("kda"),
                         "avgDmg": s.get("avgDmg"), "level": level, "owned": owned,
-                        "toTarget": max(0, core.TARGET_LEVEL - level), "badges": []}
+                        "eligible": cid in given or owned,
+                        "toTarget": max(0, target - level),
+                        # point til næste mastery-level (klientens eget tal) og hvor langt man er
+                        "pointsLeft": max(until, 0), "progress": round(self.source.level_progress(cid), 3),
+                        "marks": self.source.mastery.get(cid, {}).get("markRequiredForNextLevel", 0),
+                        "badges": []}
 
-        def give(badge, pool, key):
-            if pool:
-                best = max(pool, key=key)
-                out[best]["badges"].append(badge)
+        pool = [c for c in out if out[c]["eligible"]]
 
-        played = [c for c in out if out[c]["games"] >= 3]
-        give("Best Win Rate", played, lambda c: (out[c]["winrate"], out[c]["games"]))
-        give("Most Played", [c for c in out if out[c]["games"] >= 1], lambda c: out[c]["games"])
-        # Mastery Priority: ejet, ikke klaret, tættest på målet
-        give("Mastery Priority", [c for c in out if out[c]["owned"] and out[c]["toTarget"] > 0],
-             lambda c: (-out[c]["toTarget"], out[c]["level"]))
+        def give(badge, cands, key):
+            if cands:
+                out[max(cands, key=key)]["badges"].append(badge)
 
-        def overall(c):
-            o = out[c]
-            wins = (o["winrate"] or 0) * o["games"]
-            wr = (wins + 2.5) / (o["games"] + 5)          # trækkes mod 50 % ved få kampe
-            kda_part = min((o["kda"] or 2.5) / 5, 1)
-            exp = min(o["games"] / 20, 1)
-            mastery = 1 - o["toTarget"] / max(core.TARGET_LEVEL, 1) if o["toTarget"] else 0.5
-            return .45 * wr + .25 * kda_part + .15 * exp + .15 * mastery
-        give("Best Overall", list(out), overall)
+        # Tættest på næste mastery-level: færrest point tilbage. Level 0 tæller ikke (én kamp
+        # giver level 1). Ved lige mange vinder den, du vinder mest med (sejre giver flere point).
+        give("Mastery Priority", [c for c in pool if out[c]["level"] >= 1],
+             lambda c: (-out[c]["pointsLeft"], shrunk_winrate(out[c])))
+        give("Best Win Rate", [c for c in pool if out[c]["games"] >= 3],
+             lambda c: (out[c]["winrate"], out[c]["games"]))
+        give("Most Played", [c for c in pool if out[c]["games"] >= 1], lambda c: out[c]["games"])
         return out
 
     def champ_details_extended(self, cid):
@@ -504,6 +507,11 @@ class Backend:
         core.save_settings(self.settings)
         # Siden skal kunne se ændringen med det samme, ikke først ved næste poll.
         self.state = dict(self.state, target=core.TARGET_LEVEL, settings=self.public_settings())
+
+
+def shrunk_winrate(o):
+    """Winrate trukket mod 50 % ved få kampe, så 1 sejr i 1 kamp ikke tæller som 100 %."""
+    return ((o["winrate"] or 0) * o["games"] + 2.5) / (o["games"] + 5)
 
 
 def team_analysis(classes):

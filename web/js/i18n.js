@@ -78,7 +78,10 @@ const EXACT = {
   "Holdet": "Your team", "ⓘ vejledende": "ⓘ guidance", "Høj": "High", "Middel": "Medium", "Lav": "Low",
   "Bygger på klientens egne champion-data (roller, AD/AP og spillestil). Det er en tommelfingerregel, ikke en sandhed.":
     "Based on the client's own champion data (roles, AD/AP and play style). It's a rule of thumb, not the truth.",
-  "Bedst samlet ud fra din winrate, KDA, erfaring og mastery": "Best overall from your win rate, KDA, experience and mastery",
+  "Tættest på næste mastery-level": "Closest to the next mastery level", "Nok point": "Enough points", "ⓘ kan vælges": "ⓘ available to you", "Bedste bud": "Best bet", "Ikke spillet i ARAM endnu": "Not played in ARAM yet",
+  "Næste level kræver også S- eller bedre i en kamp": "The next level also requires S- or better in a game",
+  "Kun champions du kan ende med: dem du har fået, og bænk eller holdkammerater du selv ejer.":
+    "Only champions you can end up with: the ones you were given, and bench or teammates you own yourself.",
   "Højeste personlige winrate (mindst 3 kampe)": "Highest personal win rate (at least 3 games)",
   "Den du har spillet flest ARAM-kampe med": "The one you've played the most ARAM games with", "Tættest på dit mastery-mål": "Closest to your mastery goal",
   "Ingen anbefalinger endnu - spil nogle kampe, så bruger appen dine egne tal.": "No recommendations yet - play some games and the app will use your own stats.",
@@ -140,6 +143,10 @@ const RULES = [
   [/^(\d+) (sejr|sejre)$/, (m, n) => `${n} ${plural(n, "win", "wins")}`],
   [/^(\d+) tab$/, (m, n) => `${n} ${plural(n, "loss", "losses")}`],
   [/^Vis alle (\d+)$/, "Show all $1"],
+  [/^([\d.]+) point tilbage$/, "$1 points left"],
+  [/^Level (\d+) → (\d+)$/, "Level $1 → $2"],
+  [/^\+ (\d+) (mastery-mærke|mastery-mærker)$/, (m, n) => `+ ${n} mastery ${plural(n, "mark", "marks")}`],
+  [/^(.+) winrate i (\d+) (kamp|kampe)$/, (m, w, n) => `${w} win rate in ${n} ${plural(n, "game", "games")}`],
   [/^Spiller oftest (.+) med dig \((\d+) (kamp|kampe)\)$/, (m, c, n) => `Plays ${c} most with you (${n} ${plural(n, "game", "games")})`],
   [/^Sidst spillet sammen (.+)$/, "Last played together $1"],
   [/^Henter holdkammerater fra (\d+) (kamp|kampe)\.\.\.$/, (m, n) => `Fetching teammates from ${n} ${plural(n, "game", "games")}...`],

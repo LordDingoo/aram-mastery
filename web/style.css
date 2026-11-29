@@ -938,6 +938,29 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .mbar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .mbar i { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
 
+.mastery-card { padding: 12px 16px; margin-bottom: 10px; }
+.mp-list { display: grid; gap: 6px; }
+.mp-row {
+  display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center; cursor: pointer;
+  padding: 6px 8px; border-radius: 10px; border: 1px solid transparent; transition: border-color .15s, background .15s;
+}
+.mp-row:hover { border-color: var(--line-soft); }
+.mp-row.top { background: rgba(200, 170, 110, .08); border-color: rgba(200, 170, 110, .35); }
+.mp-row img { width: 40px; height: 40px; border-radius: 8px; }
+.mp-row.top img { box-shadow: 0 0 12px rgba(200, 170, 110, .55); }
+.mp-body { display: grid; gap: 4px; min-width: 0; }
+.mp-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.mp-line.small { font-size: 11px; }
+.mp-lv { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mp-tag {
+  font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--bg);
+  background: var(--gold-grad); padding: 2px 6px; border-radius: 4px;
+}
+.mp-left { color: var(--gold-hi); font-weight: 700; font-variant-numeric: tabular-nums; }
+.mp-mark { color: var(--text); }
+.mp-row .mbar { height: 6px; }
+.mp-row.top .mbar i { box-shadow: 0 0 8px rgba(200, 170, 110, .7); }
+
 .recs-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
 .chip.badge-chip { padding-right: 12px; }
 .chip.badge-chip small { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
