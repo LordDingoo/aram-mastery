@@ -49,6 +49,7 @@ def summary(games):
         "games": n, "wins": wins, "losses": n - wins, "winrate": wins / n,
         "kda": (k + a) / max(d, 1), "avgK": k / n, "avgD": d / n, "avgA": a / n,
         "avgDmg": sum(m["dmg"] for m in games) / n,
+        "avgGold": sum(m.get("gold", 0) or 0 for m in games) / n,
         "avgDur": sum(m["dur"] for m in games) / n,
         "totalDur": sum(m["dur"] for m in games),
         "pentas": sum(m["penta"] for m in games), "quadras": sum(m["quadra"] for m in games),

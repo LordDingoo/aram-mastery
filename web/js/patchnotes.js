@@ -4,6 +4,21 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "2.9.0", date: "2026-11-30",
+    da: ["Ny kamp-skærm og efter kampen", [
+      "Tovtrækker-bar i kampen: blå mod rød viser, hvem der fører ud fra kills, guld og tårne. Hver kill sender en lysbølge gennem baren, og multikills, ace og tårne giver et kraftigere stød.",
+      "Hele kamp-skærmen kan ses på én gang: lavere banner, build og rekord-jagt i ét kort, holdene side om side og et kortere kill-feed. Tårne og inhibitorer står nu også i kill-feedet.",
+      "Efter kampen: en karakter for kampen ud fra dine tal mod dit snit (KDA, skade, guld og dødsfald), med dit stærkeste og svageste punkt.",
+      "Mastery-baren tæller op fra før til efter kampen og lyser ved level up. Den viser også, hvor mange kampe som denne der mangler til næste level.",
+      "\"Hvem bar kampen\": alle 10 spillere med skade, taget skade, heal eller guld, og en krone til den bedste.",
+      "Nye knapper efter kampen: se championen, se hele kampen eller gå til dashboardet. Det hele kan ses uden at scrolle."]],
+    en: ["New in-game and after-game screens", [
+      "Tug-of-war bar in game: blue vs red shows who's ahead based on kills, gold and towers. Every kill sends a wave of light through the bar, and multikills, aces and towers hit harder.",
+      "The whole in-game screen fits at once: a lower banner, build and record hunt in one card, teams side by side and a shorter kill feed. Towers and inhibitors now show in the kill feed too.",
+      "After the game: a grade for the game from your stats vs your average (KDA, damage, gold and deaths), with your strongest and weakest point.",
+      "The mastery bar counts up from before to after the game and lights up on level up. It also shows how many games like this one you need for the next level.",
+      "\"Who carried the game\": all 10 players with damage, damage taken, heal or gold, and a crown for the best.",
+      "New buttons after the game: view the champion, view the full game or go to the dashboard. Everything fits without scrolling."]] },
   { v: "2.8.3", date: "2026-11-30",
     da: ["Bedre anbefaling i champ select", [
       "Nyt kort: \"Tættest på næste mastery-level\" viser de 3 champions med færrest point til deres næste level, med fremskridt, manglende mastery-mærker og din winrate.",

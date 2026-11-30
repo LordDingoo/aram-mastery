@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.8.3"
+VERSION = "2.9.0"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -202,6 +202,7 @@ class BuildMaker:
 
     def __init__(self):
         self.items = {}   # id -> {"name", "gold", "tags"}
+        self.prices = {}  # id -> samlet pris for alle items (bruges til holdenes guld i kampen)
         self.boots = []
         self.version = None
 
@@ -211,6 +212,7 @@ class BuildMaker:
         self.version = json.loads(http_get(f"{DDRAGON}/api/versions.json"))[0]
         data = json.loads(http_get(f"{DDRAGON}/cdn/{self.version}/data/en_US/item.json"))["data"]
         on_aram = lambda i: data.get(i, {}).get("maps", {}).get(ARAM_MAP)
+        self.prices = {int(i): it["gold"]["total"] for i, it in data.items() if i.isdigit()}
         for iid, it in data.items():
             # Kun normale items (id'er over 10000 er varianter fra andre spiltilstande).
             if not (iid.isdigit() and int(iid) < 10000 and on_aram(iid)):
@@ -318,37 +320,62 @@ def support_tank_stats(s):
             "spree": s.get("largestKillingSpree", 0)}
 
 
-def trim_live(data, by_name):
-    """Gør Live Client Data mindre og nemmere for siden. by_name: {championnavn (små bogstaver): id}."""
+def _structure_team(name):
+    """Holdet der ejede et tårn/inhibitor ud fra navnet, fx "Turret_T1_C_07_A" -> ORDER."""
+    return "ORDER" if "_T1_" in name else "CHAOS" if "_T2_" in name else None
+
+
+def trim_live(data, by_name, prices=None):
+    """Gør Live Client Data mindre og nemmere for siden. by_name: {championnavn (små bogstaver): id}.
+    prices: {item-id: samlet pris}. Riot sender kun ens eget guld, så holdenes guld vurderes
+    ud fra hvad spillerne har købt ("worth")."""
+    prices = prices or {}
     me = data.get("activePlayer", {}) or {}
     me_ids = {x for x in (me.get("riotId"), me.get("summonerName"), me.get("riotIdGameName")) if x}
-    players, name_to_champ = [], {}
+    players, name_to_champ, name_to_team = [], {}, {}
     for pl in data.get("allPlayers", []) or []:
         cid = by_name.get(str(pl.get("championName", "")).lower(), 0)
         ids = {x for x in (pl.get("riotId"), pl.get("summonerName"), pl.get("riotIdGameName")) if x}
         for x in ids:
-            name_to_champ[x] = cid
-            name_to_champ[x.split("#")[0]] = cid
+            name_to_champ[x] = name_to_champ[x.split("#")[0]] = cid
+            name_to_team[x] = name_to_team[x.split("#")[0]] = pl.get("team")
         sc = pl.get("scores", {}) or {}
+        worth = sum((prices.get(it.get("itemID")) or it.get("price", 0) or 0) * (it.get("count", 1) or 1)
+                    for it in pl.get("items", []) or [] if not it.get("consumable"))
         players.append({
             "champ": cid, "name": pl.get("riotIdGameName") or str(pl.get("summonerName", "")).split("#")[0],
             "team": pl.get("team"), "level": pl.get("level", 0), "dead": bool(pl.get("isDead")),
             "respawn": round(pl.get("respawnTimer", 0) or 0), "me": bool(ids & me_ids),
             "k": sc.get("kills", 0), "d": sc.get("deaths", 0), "a": sc.get("assists", 0), "cs": sc.get("creepScore", 0),
             "items": [it.get("itemID", 0) for it in sorted(pl.get("items", []) or [], key=lambda it: it.get("slot", 0))],
+            "worth": worth,
         })
+    all_events = (data.get("events", {}) or {}).get("Events", []) or []
+    # Tårne og inhibitorer tælles over hele kampen (til tovtrækker-baren)
+    towers = {"ORDER": 0, "CHAOS": 0}
+    for ev in all_events:
+        if ev.get("EventName") in ("TurretKilled", "InhibKilled"):
+            owner = _structure_team(ev.get("TurretKilled") or ev.get("InhibKilled") or "")
+            if owner:
+                towers["CHAOS" if owner == "ORDER" else "ORDER"] += 1
     events = []
-    for ev in (data.get("events", {}) or {}).get("Events", [])[-12:]:
+    for ev in all_events[-14:]:
         name = ev.get("EventName")
-        if name not in ("ChampionKill", "Multikill", "FirstBlood", "Ace"):
+        if name not in ("ChampionKill", "Multikill", "FirstBlood", "Ace", "TurretKilled", "InhibKilled"):
             continue
-        events.append({"type": name, "time": round(ev.get("EventTime", 0)),
-                       "killer": name_to_champ.get(ev.get("KillerName") or ev.get("Recipient") or ev.get("Acer"), 0),
+        killer_name = ev.get("KillerName") or ev.get("Recipient") or ev.get("Acer")
+        if name in ("TurretKilled", "InhibKilled"):
+            owner = _structure_team(ev.get("TurretKilled") or ev.get("InhibKilled") or "")
+            team = None if not owner else "CHAOS" if owner == "ORDER" else "ORDER"
+        else:
+            team = ev.get("AcingTeam") or name_to_team.get(killer_name)
+        events.append({"type": name, "id": ev.get("EventID"), "time": round(ev.get("EventTime", 0)),
+                       "killer": name_to_champ.get(killer_name, 0),
                        "victim": name_to_champ.get(ev.get("VictimName"), 0),
-                       "streak": ev.get("KillStreak", 0), "team": ev.get("AcingTeam")})
+                       "streak": ev.get("KillStreak", 0), "team": team})
     gd = data.get("gameData", {}) or {}
     return {"time": round(gd.get("gameTime", 0)), "mode": gd.get("gameMode"), "gold": round(me.get("currentGold", 0) or 0),
-            "level": me.get("level", 0), "players": players, "events": events[-8:]}
+            "level": me.get("level", 0), "players": players, "events": events[-10:], "towers": towers}
 
 
 def http_get(url):
@@ -961,7 +988,13 @@ class LiveSource:
                 data = json.loads(r.read())
         except Exception:
             return None
-        return trim_live(data, {v.lower(): k for k, v in self.champs.items()})
+        if not self.builder.prices and not getattr(self, "prices_tried", False):
+            self.prices_tried = True   # kun ét forsøg - ellers venter hver opdatering på netværket
+            try:
+                self.builder.load()    # item-priser til holdenes guld
+            except Exception:
+                pass
+        return trim_live(data, {v.lower(): k for k, v in self.champs.items()}, self.builder.prices)
 
     def subset_options(self, session):
         """De champions man kan vælge imellem (tom liste i tilstande uden det)."""
@@ -1268,22 +1301,54 @@ class DemoSource(LiveSource):
 
 
 def demo_live(champs):
-    """Falske live-data til demoen: en kamp der tikker af sted."""
+    """Falske live-data til demoen: en kamp der tikker af sted. Hændelserne kommer fra en fast
+    strøm (samme seed), så kills, tårne og kill-feed hænger sammen og nye hændelser dukker op
+    løbende - præcis som i en rigtig kamp."""
     import random
     t = int(time.time()) % 1500 + 60
-    rnd = random.Random(t // 20)
     ids = [22, 1, 103, 412, 51, 99, 157, 86, 238, 64]
     names = ["Dig", "Poro Enjoyer", "Snowball King", "Bridge Troll", "Abyss Walker",
              "Frost Bite", "Mayhem Max", "Ice Queen", "Kite Runner", "Nexus Ninja"]
+    stream = random.Random(7)
+    events, kills, deaths, towers = [], [0] * 10, [0] * 10, {"ORDER": 0, "CHAOS": 0}
+    now, eid = 20, 0
+    while True:
+        now += stream.randint(7, 16)
+        if now >= t:
+            break
+        side = 0 if stream.random() < .55 else 5
+        team = "ORDER" if side == 0 else "CHAOS"
+        r = stream.random()
+        if r < .08 and towers[team] < 5:   # ARAM har 4 tårne og 1 inhibitor pr. hold
+            towers[team] += 1
+            events.append({"type": "TurretKilled", "id": eid, "time": now, "killer": 0, "victim": 0, "streak": 0, "team": team})
+            eid += 1
+            continue
+        n = 1 if r < .74 else 2 if r < .87 else 3 if r < .94 else 4 if r < .98 else 5
+        k = side + stream.randint(0, 4)
+        for _ in range(n):
+            v = (5 - side) + stream.randint(0, 4)
+            kills[k] += 1
+            deaths[v] += 1
+            events.append({"type": "ChampionKill", "id": eid, "time": now, "killer": ids[k], "victim": ids[v], "streak": 0, "team": team})
+            eid += 1
+        if n > 1:
+            events.append({"type": "Multikill", "id": eid, "time": now, "killer": ids[k], "victim": 0, "streak": n, "team": team})
+            eid += 1
+        if n == 5:
+            events.append({"type": "Ace", "id": eid, "time": now, "killer": 0, "victim": 0, "streak": 0, "team": team})
+            eid += 1
+    team_kills = [sum(kills[:5]), sum(kills[5:])]
+    rnd = random.Random(t // 20)
     players = []
     for i, cid in enumerate(ids):
-        k, d = rnd.randint(1, 14) + (6 if i == 0 else 0), rnd.randint(0, 9)
+        pr = random.Random(i)
+        n_items = min(6, 1 + t // 220)
         players.append({"champ": cid, "name": names[i], "team": "ORDER" if i < 5 else "CHAOS",
-                        "level": min(18, 6 + t // 120 + rnd.randint(-1, 1)), "dead": rnd.random() < .15,
-                        "respawn": rnd.randint(5, 30), "me": i == 0, "k": k, "d": d, "a": rnd.randint(2, 25),
-                        "cs": rnd.randint(20, 90), "items": rnd.sample([3006, 3031, 6672, 3046, 3072, 3036, 3089, 3157, 3020, 3153], 4)})
-    events = [{"type": "ChampionKill", "time": t - 70 + i * 12, "killer": rnd.choice(ids), "victim": rnd.choice(ids),
-               "streak": 0, "team": None} for i in range(5)]
-    events.insert(2, {"type": "Multikill", "time": t - 40, "killer": 22, "victim": 0, "streak": 3, "team": None})
+                        "level": min(18, 6 + t // 120 + pr.randint(-1, 1)), "dead": rnd.random() < .12,
+                        "respawn": rnd.randint(5, 30), "me": i == 0, "k": kills[i], "d": deaths[i],
+                        "a": int(team_kills[i // 5] * .45) + i % 3, "cs": t // 18 + pr.randint(-6, 6),
+                        "items": pr.sample([3006, 3031, 6672, 3046, 3072, 3036, 3089, 3157, 3020, 3153], 6)[:n_items],
+                        "worth": int(t * 5.2 + kills[i] * 300 + pr.randint(0, 400))})
     return {"time": t, "mode": "ARAM", "gold": rnd.randint(300, 2500), "level": players[0]["level"],
-            "players": players, "events": events[-8:]}
+            "players": players, "events": events[-10:], "towers": towers}

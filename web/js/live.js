@@ -147,15 +147,17 @@ function renderInGame(fresh) {
   const heroKey = `${cid}:${S.currentSkin || ""}`;
   if (fresh || igFor !== heroKey || !$("#ig-hero")) {
     igFor = heroKey;
-    view.innerHTML = `${cid ? ingameHero(cid) : ""}<div id="ig-body"></div>`;
+    view.innerHTML = `${cid ? ingameHero(cid) : ""}${tugHTML()}<div id="ig-body"></div>`;
     gridKey = "";
+    tugMount();
   }
+  tugUpdate(L, me);
   // Uret og dine tal: kun tekst, ingen ny tegning
   if ($("#ig-clock-t")) {
     $("#ig-clock-t").textContent = L ? clock(L.time) : "–:––";
     $("#ig-mode").textContent = L && L.mode === "KIWI" ? "ARAM: Mayhem" : "ARAM";
     $("#ig-me").innerHTML = me ? `
-      <div><small>K / D / A</small><b>${me.k} / ${me.d} / ${me.a}</b></div>
+      <div><small>KDA</small><b>${me.k} / ${me.d} / ${me.a}</b></div>
       <div><small>Level</small><b>${me.level}</b></div>
       <div data-tip="${CS_TIP}"><small>CS</small><b>${csText(me.cs)}</b></div>
       <div><small>Guld</small><b>${fmt(L.gold)}</b></div>` : "";
@@ -168,13 +170,12 @@ function renderInGame(fresh) {
   if (!L) {
     // Loading screen: spillet svarer endnu ikke på live-API'et
     body.innerHTML = `<section class="glass empty-card"><h3>Loading screen</h3><p>Live-tallene dukker op, så snart kampen er i gang.</p></section>
-      ${buildCardHTML(null)}`;
+      ${huntBuildHTML(null)}`;
     return;
   }
   const order = L.players.filter(p => me && p.team === me.team), chaos = L.players.filter(p => !me || p.team !== me.team);
   body.innerHTML = `
-    ${recordHuntHTML(me)}
-    ${buildCardHTML(me)}
+    ${huntBuildHTML(me)}
     <div class="sb">
       ${teamBoard("Dit hold", order, true)}
       ${teamBoard("Modstandere", chaos, false)}
@@ -193,42 +194,45 @@ function ingameHero(cid) {
   </div>`;
 }
 
-function recordHuntHTML(me) {
-  if (!me) return "";
+// Rekord-jagt og dit random build deler ét kort: buildet til venstre, rekorderne til højre.
+function huntRows(me) {
+  if (!me) return [];
   const rows = [];
   const r = liveCtx.records, ra = liveCtx.recordsAll, name = champName(myLiveChamp());
   const bar = (label, now, best, sub) => {
     const pctv = best ? Math.min(now / best, 1) : 0, beat = best != null && now > best;
-    return `<div class="hunt${beat ? " beat" : ""}"><div class="hunt-top"><span>${label}</span>
+    return `<div class="hunt${beat ? " beat" : ""}" data-tip="${sub}"><div class="hunt-top"><span>${label}</span>
       <b>${beat ? "Ny rekord! " : ""}${now}${best != null ? ` / ${best}` : ""}</b></div>
-      <div class="hunt-bar"><i style="width:${(beat ? 1 : pctv) * 100}%"></i></div><small>${sub}</small></div>`;
+      <div class="hunt-bar"><i style="width:${(beat ? 1 : pctv) * 100}%"></i></div></div>`;
   };
-  if (r && r.mostKills) rows.push(bar("Kills", me.k, r.mostKills.value, `din rekord med ${esc(name)}`));
-  else if (ra && ra.mostKills) rows.push(bar("Kills", me.k, ra.mostKills.value, "din rekord i ARAM"));
-  if (r && r.mostAssists) rows.push(bar("Assists", me.a, r.mostAssists.value, `din rekord med ${esc(name)}`));
+  if (r && r.mostKills) rows.push(bar("Kills", me.k, r.mostKills.value, `Din rekord med ${esc(name)}`));
+  else if (ra && ra.mostKills) rows.push(bar("Kills", me.k, ra.mostKills.value, "Din rekord i ARAM"));
+  if (r && r.mostAssists) rows.push(bar("Assists", me.a, r.mostAssists.value, `Din rekord med ${esc(name)}`));
   // Achievements der kan nås i denne kamp (målt i én kamp)
   const live = { kill_frenzy: me.k, assist_frenzy: me.a };
   for (const a of (liveCtx.ach || [])) {
     if (!(a.id in live) || a.next == null) continue;
     rows.push(bar(`${a.name} · ${TIER_NAMES[a.level] || ""}`, live[a.id], a.next, esc(a.description)));
   }
-  if (!rows.length) return "";
-  return `<section class="glass hunt-card"><div class="tc-head"><h3>Rekord-jagt</h3><span class="muted small">opdateres live</span></div>
-    <div class="hunts">${rows.slice(0, 4).join("")}</div></section>`;
+  return rows.slice(0, 4);
 }
 
-function buildCardHTML(me) {
-  const b = S.build;
-  if (!b) return "";
-  const owned = new Set(me ? me.items : []);
-  const got = b.items.filter(([iid]) => owned.has(+iid)).length;
-  return `<section class="glass ig-build">
-    <div class="tc-head"><h3>Dit random build</h3><span class="muted small">${me ? `${got} / ${b.items.length} købt` : esc(b.mode === "champ" ? "passer til championen" : "total tilfældig")}</span></div>
-    <div class="ig-items">${b.items.map(([iid, name, gold, boots]) => `
-      <div class="ig-item${owned.has(+iid) ? " got" : ""}" data-tip="${esc(name)} · ${fmt(gold)} guld${owned.has(+iid) ? " · købt" : ""}">
-        <img src="${item(iid)}" alt="">${owned.has(+iid) ? "<i>✓</i>" : ""}</div>`).join("")}</div>
-    ${b.sent ? `<p class="muted small">Ligger også i shoppen under item sets som ”ARAM Random Build”.</p>` : ""}
-  </section>`;
+function huntBuildHTML(me) {
+  const b = S.build, rows = huntRows(me);
+  if (!b && !rows.length) return "";
+  let build = "";
+  if (b) {
+    const owned = new Set(me ? me.items : []);
+    const got = b.items.filter(([iid]) => owned.has(+iid)).length;
+    build = `<div class="hb-build">
+      <div class="hb-head"><h3>Random build</h3><span class="muted small">${me ? `${got} / ${b.items.length} købt` : esc(b.mode === "champ" ? "passer til championen" : "total tilfældig")}</span></div>
+      <div class="ig-items">${b.items.map(([iid, name, gold]) => `
+        <div class="ig-item${owned.has(+iid) ? " got" : ""}" data-tip="${esc(name)} · ${fmt(gold)} guld${owned.has(+iid) ? " · købt" : ""}">
+          <img src="${item(iid)}" alt="">${owned.has(+iid) ? "<i>✓</i>" : ""}</div>`).join("")}</div>
+    </div>`;
+  }
+  const hunt = rows.length ? `<div class="hb-hunt"><div class="hb-head"><h3>Rekord-jagt</h3></div><div class="hunts">${rows.join("")}</div></div>` : "";
+  return `<section class="glass hunt-build${build && hunt ? "" : " single"}">${build}${hunt}</section>`;
 }
 
 // Riots live-data sender kun minion-tallet i spring af 10 under kampen (0, 10, 20 ...),
@@ -236,16 +240,18 @@ function buildCardHTML(me) {
 const CS_TIP = "Riot sender kun minion-tallet i spring af 10 under kampen. Det præcise tal kommer efter kampen.";
 const csText = n => (n > 0 ? `${n}+` : `${n}`);
 
+// Scoreboard: holdene side om side, to linjer pr. spiller (champion + KDA, items + CS).
+// Spillerens navn står i tooltip.
 function teamBoard(title, players, mine) {
   const k = players.reduce((s, p) => s + p.k, 0);
   return `<section class="glass sb-team ${mine ? "mine" : "enemy"}">
     <div class="team-head"><b>${title}</b><span class="muted">${k} kills</span></div>
-    ${players.map(p => `<div class="sb-row${p.me ? " me" : ""}${p.dead ? " dead" : ""}">
+    ${players.map(p => `<div class="sb-row${p.me ? " me" : ""}${p.dead ? " dead" : ""}" data-tip="${esc(p.name)}">
       <div class="sb-icon"><img src="${icon(p.champ)}" alt=""><em>${p.level}</em>${p.dead ? `<span>${p.respawn}</span>` : ""}</div>
-      <div class="pl-name"><b>${esc(champName(p.champ))}</b><span>${esc(p.name)}</span></div>
-      <div class="pl-kda">${p.k}/${p.d}/${p.a}</div>
-      <div class="sb-cs" data-tip="${CS_TIP}">${csText(p.cs)} cs</div>
-      ${itemsHTML(p.items.slice(0, 6))}
+      <div class="sb-body">
+        <div class="sb-line"><b>${esc(champName(p.champ))}</b><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
+        <div class="sb-line">${itemsHTML(p.items.slice(0, 6))}<span class="sb-cs">${csText(p.cs)}</span></div>
+      </div>
     </div>`).join("")}
   </section>`;
 }
@@ -259,10 +265,16 @@ function killFeedHTML(events) {
     }
     if (e.type === "Ace") return `<b class="mk">Ace!</b>`;
     if (e.type === "FirstBlood") return `<img src="${icon(e.killer)}" alt=""><b class="mk">First Blood</b>`;
+    if (e.type === "TurretKilled" || e.type === "InhibKilled") {
+      const ours = e.team === ((myLivePlayer() || {}).team || "ORDER");
+      return `<b class="mk ${ours ? "kf-ours" : "kf-theirs"}">${e.type === "TurretKilled" ? "Tårn faldet" : "Inhibitor faldet"}</b><span class="kf-arrow">${ours ? "dit hold" : "modstanderne"}</span>`;
+    }
     return `<img src="${icon(e.killer)}" alt=""><span class="kf-arrow">dræbte</span><img src="${icon(e.victim)}" alt="">`;
   };
-  return `<section class="glass feed"><div class="tc-head"><h3>Kill-feed</h3></div>
-    ${[...events].sort((a, b) => b.time - a.time).map(e => `<div class="kf"><span class="kf-t">${clock(e.time)}</span>${line(e)}</div>`).join("")}</section>`;
+  // De 6 nyeste i to kolonner, nyeste øverst
+  const recent = [...events].sort((a, b) => b.time - a.time).slice(0, 6);
+  return `<section class="glass feed"><div class="feed-grid">
+    ${recent.map(e => `<div class="kf"><span class="kf-t">${clock(e.time)}</span>${line(e)}</div>`).join("")}</div></section>`;
 }
 
 // ---------------------------------------------------------------- efter kampen
@@ -282,12 +294,159 @@ async function renderPostgame(fresh) {
   view.innerHTML = postgameShell(pg, pgData);
   const close = $("#pg-close");
   if (close) close.addEventListener("click", () => { save("postgame", { dismissed: pg.gameId }); setTab("dashboard"); });
+  const seg = $("#pg-seg");
+  if (seg) seg.addEventListener("click", e => {
+    const b = e.target.closest("button[data-m]");
+    if (!b) return;
+    pgMetric = b.dataset.m;
+    seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    $("#pg-teams").innerHTML = pgTeamsHTML(pgData);
+    pgGrowBars();
+  });
+  pgAnimate(pgData);
 }
 
-function delta(now, avg, higherBetter = true) {
-  if (avg == null || !avg) return "";
-  const d = (now - avg) / avg, good = higherBetter ? d >= 0 : d <= 0;
-  return `<span class="${good ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(d * 100))}%</span>`;
+// ---- karakter for kampen: dine tal mod dit snit
+//
+// Hver ting er et forhold til snittet (1 = som altid). Dødsfald vendes om (færre er bedre).
+// Den samlede score bliver til en karakter fra D til S+.
+const PG_GRADES = [[1.5, "S+"], [1.35, "S"], [1.2, "A+"], [1.1, "A"], [1.0, "A-"], [.92, "B+"], [.85, "B"], [.75, "B-"], [.65, "C"], [0, "D"]];
+
+function pgGrade(m, ref) {
+  const kda = kdaOf(m), refKda = ref.kda || 1;
+  const rows = [
+    { key: "KDA", val: `${m.k} / ${m.d} / ${m.a}`, ratio: kda / refKda, cap: 2.5, w: .35 },
+    { key: "Skade", val: fmt(m.dmg), ratio: m.dmg / (ref.avgDmg || 1), cap: 2, w: .3 },
+    { key: "Guld", val: fmt(m.gold || 0), ratio: (m.gold || 0) / (ref.avgGold || m.gold || 1), cap: 2, w: .15 },
+    { key: "Dødsfald", val: m.d, ratio: ((ref.avgD || 0) + 1) / (m.d + 1), cap: 2, w: .2, fewer: true },
+  ];
+  const score = rows.reduce((a, r) => a + Math.min(r.ratio, r.cap) * r.w, 0);
+  const letter = PG_GRADES.find(([min]) => score >= min)[1];
+  const sorted = [...rows].sort((a, b) => b.ratio - a.ratio);
+  return { rows, score, letter, best: sorted[0], worst: sorted[sorted.length - 1] };
+}
+
+function pgPct(r) {
+  // Til visning: hvor meget bedre/dårligere end snittet (dødsfald: færre end snittet = grøn)
+  const p = Math.round((r.ratio - 1) * 100);
+  return `${p >= 0 ? "+" : "−"}${Math.abs(p)} %`;
+}
+
+function pgGradeHTML(m, d, name) {
+  const ref = d.average || d.averageAll;
+  if (!ref) return "";
+  const g = pgGrade(m, ref);
+  const scope = d.average ? `dit snit i ${ref.games} ${ref.games === 1 ? "kamp" : "kampe"} med ${esc(name)}` : `dit snit i alle dine ${ref.games} ARAM-kampe`;
+  const line = (r, good) => `<span class="${good ? "good" : "bad"}">${good ? "▲ Stærkest" : "▼ Svagest"}: <b>${r.key}</b> ${pgPct(r)}</span>`;
+  return `<section class="glass pg-grade">
+    <div class="pg-emblem" id="pg-emblem" data-fill="${Math.min(1, g.score / 1.6).toFixed(3)}"
+      data-tip="Appens egen karakter: dine tal i denne kamp mod ${scope}. Riots karakter står ved mastery-pointene.">
+      <svg viewBox="0 0 100 100"><defs><linearGradient id="pg-gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6eedc"/><stop offset=".55" stop-color="#c8aa6e"/><stop offset="1" stop-color="#8a6a32"/></linearGradient></defs>
+        <circle class="bg" cx="50" cy="50" r="44"/><circle class="ring" cx="50" cy="50" r="44" transform="rotate(-90 50 50)"/></svg>
+      <b>${g.letter}</b><small>mod snit</small>
+    </div>
+    <div class="pg-grade-body">
+      <div class="pg-verdicts">${g.best.ratio > 1.02 ? line(g.best, true) : ""}${g.worst.ratio < .98 ? line(g.worst, false) : ""}
+        ${g.best.ratio <= 1.02 && g.worst.ratio >= .98 ? `<span>Lige på dit snit hele vejen rundt</span>` : ""}</div>
+      <div class="pg-rows">${g.rows.map(r => `<div class="pg-sr" data-tip="${r.fewer ? "Færre dødsfald end dit snit giver grøn" : "Stregen er dit snit"}">
+        <span>${r.key}</span><b>${r.val}</b>
+        <div class="pg-track"><i class="${r.ratio >= 1 ? "up" : "down"}" data-w="${(Math.min(r.ratio / 2, 1) * 100).toFixed(1)}"></i><em></em></div>
+        <span class="d ${r.ratio >= 1 ? "up" : "down"}">${pgPct(r)}</span></div>`).join("")}</div>
+    </div>
+  </section>`;
+}
+
+// ---- mastery: baren tæller op fra før kampen til efter (og blinker ved level up)
+const levelCost = l => (l <= 0 ? 0 : ({ 1: 600, 2: 1200, 3: 2400, 4: 2400 })[l] || (l < 10 ? 3000 : 11000));
+
+function pgMasteryHTML(mu, cid) {
+  if (!mu) return `<section class="glass pg-mastery off"><div class="pgm-body"><small>Mastery</small><span class="muted">Mastery-point for kampen er utilgængelige (appen var ikke åben, da kampen sluttede).</span></div></section>`;
+  const c = champ(cid) || {};
+  const next = mu.until > 0 && mu.gained > 0 ? Math.ceil(mu.until / mu.gained) : null;
+  const marks = c.marks || (mu.until <= 0 && mu.level >= 4 ? 1 : 0);
+  return `<section class="glass pg-mastery" id="pg-mastery">
+    <div class="pgm-flash"></div><div class="pgm-tag">Level up!</div>
+    <img src="img/mastery/mastery-${Math.max(1, Math.min(10, mu.levelBefore || mu.level))}.png" alt="" id="pgm-crest">
+    <div class="pgm-body">
+      <small>Mastery</small>
+      <div class="pgm-top"><b id="pgm-pts">+${fmt(mu.gained)} point</b>${mu.grade ? `<span class="grade" data-tip="Riots karakter for kampen">${esc(mu.grade)}</span>` : ""}</div>
+      <div class="pgm-bar"><i class="before" id="pgm-before"></i><i class="gain" id="pgm-gain"></i></div>
+      <div class="pgm-line"><span id="pgm-lvl">Level ${mu.level}</span><span id="pgm-left">${mu.until > 0 ? `${fmt(mu.until)} point til level ${mu.level + 1}` : ""}</span></div>
+      ${next || marks ? `<div class="pgm-next">${next ? `<span class="pill" data-tip="Regnet ud fra de point, du fik i denne kamp">Ca. <b>${next} ${next === 1 ? "kamp" : "kampe"}</b> mere til level ${mu.level + 1}</span>` : ""}${marks ? `<span class="pill mark">Kræver også et S- eller bedre</span>` : ""}</div>` : ""}
+    </div>
+  </section>`;
+}
+
+function pgAnimate(d) {
+  // Karakteren: ringen fyldes, rækkerne vokser og bogstavet popper frem
+  const em = $("#pg-emblem");
+  if (em) requestAnimationFrame(() => requestAnimationFrame(() => {
+    em.style.setProperty("--fill", em.dataset.fill);
+    em.classList.add("on");
+    document.querySelectorAll(".pg-track i").forEach((i, n) => setTimeout(() => { i.style.width = `${i.dataset.w}%`; }, 120 * n));
+  }));
+  pgGrowBars();
+  const mu = d && d.mastery, card = $("#pg-mastery");
+  if (!mu || !card) return;
+  const after = mu.level, before = mu.levelBefore || mu.level, up = after > before;
+  const sinceAfter = Math.max(0, levelCost(after) - Math.max(mu.until, 0));
+  const sinceBefore = up ? Math.max(0, levelCost(before) - (mu.gained - sinceAfter)) : Math.max(0, sinceAfter - mu.gained);
+  const gain = $("#pgm-gain"), bef = $("#pgm-before"), pts = $("#pgm-pts"), lvl = $("#pgm-lvl"), left = $("#pgm-left");
+  const pctOf = (since, l) => `${Math.min(100, since / Math.max(levelCost(l), 1) * 100)}%`;
+  bef.style.width = gain.style.width = pctOf(sinceBefore, before);
+  lvl.textContent = `Level ${before}`;
+  const t0 = performance.now() + 450, ms = 1700;
+  let flashed = false;
+  const step = now => {
+    if (!card.isConnected) return;
+    const k = Math.max(0, Math.min(1, (now - t0) / ms)), e = 1 - Math.pow(1 - k, 3), g = mu.gained * e;
+    pts.textContent = `+${fmt(g)} point`;
+    let since = sinceBefore + g, level = before;
+    if (up && since >= levelCost(before)) {
+      since = since - levelCost(before); level = after;
+      if (!flashed) {
+        flashed = true; card.classList.add("lvlup"); bef.style.width = "0%";
+        $("#pgm-crest").src = `img/mastery/mastery-${Math.max(1, Math.min(10, after))}.png`;
+      }
+    }
+    gain.style.width = pctOf(since, level);
+    lvl.textContent = `Level ${level}`;
+    const rest = levelCost(level) - since;
+    if (left && rest > 0) left.textContent = `${fmt(rest)} point til level ${level + 1}`;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---- hvem bar kampen: alle 10 spillere, holdene side om side
+let pgMetric = "dmg";
+const PG_METRICS = { dmg: "Skade", taken: "Taget", heal: "Heal", gold: "Guld" };
+const CROWN = `<svg class="crown" viewBox="0 0 24 20" aria-hidden="true"><path d="M2 6.5 7 11l5-8 5 8 5-4.5-2 10H4z"/><rect x="4" y="17.2" width="16" height="2.3" rx="1"/><circle cx="2" cy="5.8" r="1.6"/><circle cx="12" cy="2.2" r="1.6"/><circle cx="22" cy="5.8" r="1.6"/></svg>`;
+
+function pgTeamsHTML(d) {
+  const ps = (d.full && d.full.players) || [];
+  const me = ps.find(p => p.me) || ps[0];
+  const key = pgMetric, max = Math.max(1, ...ps.map(p => p[key] || 0));
+  const team = (mine) => {
+    const list = ps.filter(p => (p.team === me.team) === mine).sort((a, b) => (b[key] || 0) - (a[key] || 0));
+    const sum = Math.max(1, list.reduce((a, p) => a + (p[key] || 0), 0));
+    const won = list[0] && list[0].win;
+    return `<div class="pg-team ${mine ? "mine" : "enemy"}">
+      <div class="pg-team-head"><b>${mine ? "Dit hold" : "Modstandere"}</b><span>${won ? "Sejr" : "Tab"}</span></div>
+      ${list.map(p => `<div class="pg-pr${p.me ? " me" : ""}" data-champ="${p.champ}" data-tip="${esc(p.name)}">
+        <img src="${icon(p.champ)}" alt="">
+        <div class="pg-pr-body">
+          <div class="pg-pr-line"><b>${esc(champName(p.champ))}${(p[key] || 0) === max ? CROWN : ""}</b><span class="kda">${p.k}/${p.d}/${p.a}</span></div>
+          <div class="pg-pr-line"><div class="pg-pr-bar"><i data-w="${((p[key] || 0) / max * 100).toFixed(1)}"></i></div><span class="num">${fmt(p[key] || 0)} <small>${Math.round((p[key] || 0) / sum * 100)}%</small></span></div>
+        </div></div>`).join("")}
+    </div>`;
+  };
+  return team(true) + team(false);
+}
+
+function pgGrowBars() {
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    document.querySelectorAll(".pg-pr-bar i").forEach(i => { i.style.width = `${i.dataset.w}%`; })));
 }
 
 function postgameShell(pg, d) {
@@ -300,32 +459,23 @@ function postgameShell(pg, d) {
     body = `<section class="glass empty-card"><div class="spinner" style="margin:0 0 12px"></div>
       <h3>Henter kampen fra klienten</h3><p>League lægger kampen i match history lidt efter, den er slut. Det tager normalt under et minut.</p></section>`;
   } else {
-    const avg = d.average, mu = d.mastery;
-    const kda = kdaOf(m);
-    const muHTML = mu ? `<section class="glass pg-mastery">
-        <img src="img/mastery/mastery-${Math.max(1, Math.min(10, mu.level))}.png" alt="">
-        <div class="pgm-body">
-          <small>Mastery</small>
-          <b>+${fmt(mu.gained)} point${mu.grade ? ` <span class="grade">${esc(mu.grade)}</span>` : ""}</b>
-          <span>${mu.level > mu.levelBefore ? `Level ${mu.levelBefore} → <strong>${mu.level}</strong>` : `Level ${mu.level}`}${mu.until > 0 ? ` · ${fmt(mu.until)} point til level ${mu.level + 1}` : ""}</span>
-        </div></section>`
-      : `<section class="glass pg-mastery off"><div class="pgm-body"><small>Mastery</small><span class="muted">Mastery-point for kampen er utilgængelige (appen var ikke åben, da kampen sluttede).</span></div></section>`;
     const recs = (d.records || []).map(r => `<span class="chip pg-rec">★ Ny rekord: ${esc(r.label)} ${r.scope === "samlet" ? "i ARAM" : `med ${esc(name)}`}
       <b>${r.key === "kda" ? dec(r.value, 2) : fmt(r.value)}</b><small>før ${r.key === "kda" ? dec(r.old, 2) : fmt(r.old)}</small></span>`).join("");
     const achs = (pg.achievements || []).map(a => `<span class="chip pg-ach t${a.level}" data-tip="${esc(a.tier)}">${achIcon(a.icon)}<b>${esc(a.name)}</b><small>Level ${a.level}</small></span>`).join("");
+    const teams = d.full && d.full.players && d.full.players.length ? `<section class="glass pg-teams-card">
+        <div class="tc-head"><h3>Hvem bar kampen</h3><div class="seg pg-seg" id="pg-seg">${Object.entries(PG_METRICS).map(([k, l]) =>
+          `<button data-m="${k}" class="${k === pgMetric ? "on" : ""}">${l}</button>`).join("")}</div></div>
+        <div class="pg-teams" id="pg-teams">${pgTeamsHTML(d)}</div></section>` : "";
     body = `
-      <section class="glass my-line pg-line">
-        <div class="hs"><small>KDA</small><b>${m.k} / ${m.d} / ${m.a}</b><span class="muted">${kda.toFixed(2)} ${avg ? delta(kda, avg.kda) : ""}</span></div>
-        <div class="hs"><small>Skade</small><b>${fmt(m.dmg)}</b><span class="muted">${avg ? delta(m.dmg, avg.avgDmg) : "til champions"}</span></div>
-        <div class="hs"><small>Guld</small><b>${fmt(m.gold || 0)}</b><span class="muted">lvl ${m.lvl || "–"}</span></div>
-        <div class="hs items-cell"><small>Build</small>${itemsHTML(m.items || [])}</div>
-      </section>
-      ${avg ? `<p class="muted small">▲▼ sammenlignet med dit snit i ${avg.games} tidligere ${avg.games === 1 ? "kamp" : "kampe"} med ${esc(name)}.</p>` : `<p class="muted small">Din første gemte kamp med ${esc(name)} – næste gang sammenlignes med dit snit.</p>`}
-      ${muHTML}
-      ${recs || achs ? `<div class="section-title">Denne kamp</div><div class="chips pg-chips">${recs}${achs}</div>` : ""}
-      <div class="pg-actions"><button class="ghost-btn" data-match="${m.id}">Se hele kampen</button><button class="ghost-btn" id="pg-close">Luk</button></div>`;
+      ${pgGradeHTML(m, d, name)}
+      ${pgMasteryHTML(d.mastery, cid)}
+      ${recs || achs ? `<div class="chips pg-chips">${recs}${achs}</div>` : ""}
+      ${teams}
+      <div class="pg-actions" data-tip="Siden lukker selv, når næste champ select starter">
+        <button class="ghost-btn" data-champ="${cid}">Se ${esc(name)}</button><button class="ghost-btn" data-match="${m.id}">Se hele kampen</button><button class="ghost-btn primary" id="pg-close">Til dashboard</button></div>`;
   }
-  return `<div class="hero match-hero"><div class="art" style="background-image:url('${splash(cid, skin)}')"></div>
+  return `<div class="hero match-hero pg-hero"><div class="art" style="background-image:url('${splash(cid, skin)}')"></div>
+    ${m ? `<div class="pg-items">${itemsHTML(m.items || [])}<small>lvl ${m.lvl || "–"} · ${fmt(m.gold || 0)} guld</small></div>` : ""}
     <div class="hero-info"><img src="${icon(cid)}" alt="" data-champ="${cid}">
       <div><h2 class="${m ? (m.win ? "res-win" : "res-loss") : ""}">${m ? (m.win ? "Sejr" : "Tab") : "Kampen er slut"}</h2>
         <div class="sub">${esc(name)}${m ? ` · ${esc((d.modes || {})[m.mode] || m.mode)} · ${dur(m.dur)}` : ""}</div></div></div></div>
