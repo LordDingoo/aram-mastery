@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "2.9.0"
+VERSION = "2.9.1"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
 POLL_SECONDS = 1.5
@@ -321,8 +321,26 @@ def support_tank_stats(s):
 
 
 def _structure_team(name):
-    """Holdet der ejede et tårn/inhibitor ud fra navnet, fx "Turret_T1_C_07_A" -> ORDER."""
-    return "ORDER" if "_T1_" in name else "CHAOS" if "_T2_" in name else None
+    """Holdet der ejede et tårn/inhibitor ud fra navnet. Riot bruger to formater:
+    "Turret_T1_C_07_A" (T1 = ORDER, T2 = CHAOS) og fx i ARAM: Mayhem "Turret_TOrder_L1_P3_..."."""
+    n = name.lower()
+    if "_t1_" in n or "_torder" in n or "order" in n:
+        return "ORDER"
+    if "_t2_" in n or "_tchaos" in n or "chaos" in n:
+        return "CHAOS"
+    return None
+
+
+def _structure_attacker(ev, name_to_team):
+    """Holdet der tog et tårn/inhibitor. Ud fra navnet, ellers ud fra hvem der slog det
+    (en spiller, eller en minion som "Minion_T100..." / "Minion_T200...")."""
+    owner = _structure_team(ev.get("TurretKilled") or ev.get("InhibKilled") or "")
+    if owner:
+        return "CHAOS" if owner == "ORDER" else "ORDER"
+    killer = ev.get("KillerName") or ""
+    if killer in name_to_team:
+        return name_to_team[killer]
+    return "ORDER" if "T100" in killer else "CHAOS" if "T200" in killer else None
 
 
 def trim_live(data, by_name, prices=None):
@@ -355,9 +373,9 @@ def trim_live(data, by_name, prices=None):
     towers = {"ORDER": 0, "CHAOS": 0}
     for ev in all_events:
         if ev.get("EventName") in ("TurretKilled", "InhibKilled"):
-            owner = _structure_team(ev.get("TurretKilled") or ev.get("InhibKilled") or "")
-            if owner:
-                towers["CHAOS" if owner == "ORDER" else "ORDER"] += 1
+            team = _structure_attacker(ev, name_to_team)
+            if team in towers:
+                towers[team] += 1
     events = []
     for ev in all_events[-14:]:
         name = ev.get("EventName")
@@ -365,8 +383,7 @@ def trim_live(data, by_name, prices=None):
             continue
         killer_name = ev.get("KillerName") or ev.get("Recipient") or ev.get("Acer")
         if name in ("TurretKilled", "InhibKilled"):
-            owner = _structure_team(ev.get("TurretKilled") or ev.get("InhibKilled") or "")
-            team = None if not owner else "CHAOS" if owner == "ORDER" else "ORDER"
+            team = _structure_attacker(ev, name_to_team)
         else:
             team = ev.get("AcingTeam") or name_to_team.get(killer_name)
         events.append({"type": name, "id": ev.get("EventID"), "time": round(ev.get("EventTime", 0)),

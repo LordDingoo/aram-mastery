@@ -4,6 +4,9 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "2.9.1", date: "2026-11-30",
+    da: ["Rettelse", ["Tovtrækker-baren tæller nu tårne og inhibitorer i ARAM: Mayhem. Riot navngiver tårnene anderledes der, så de blev ikke talt med før."]],
+    en: ["Fix", ["The tug-of-war bar now counts towers and inhibitors in ARAM: Mayhem. Riot names the towers differently there, so they weren't counted before."]] },
   { v: "2.9.0", date: "2026-11-30",
     da: ["Ny kamp-skærm og efter kampen", [
       "Tovtrækker-bar i kampen: blå mod rød viser, hvem der fører ud fra kills, guld og tårne. Hver kill sender en lysbølge gennem baren, og multikills, ace og tårne giver et kraftigere stød.",
