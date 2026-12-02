@@ -47,7 +47,9 @@ def unblock_app_files():
 unblock_app_files()
 
 import core      # noqa: E402
+import friends   # noqa: E402
 import insights  # noqa: E402
+import share     # noqa: E402
 import stats     # noqa: E402
 import updater   # noqa: E402
 
@@ -90,6 +92,8 @@ class Backend:
         self.last_phase = None
         self.ach_key = None
         self.updater = updater.Updater(core.VERSION)
+        self.share = share.Share(self)
+        self.friends = friends.Friends(self)
         if not self.demo:
             self.updater.check_async()
         threading.Thread(target=self.worker, daemon=True).start()
@@ -522,6 +526,7 @@ class Backend:
             "matchesRev": getattr(src, "matches_rev", 0),
             "matesRev": getattr(src, "mates_rev", 0),
             "detailsRev": getattr(src, "details_rev", 0),
+            "friendsRev": self.friends.rev,
             "games": len(getattr(src, "matches", {}) or {}),
             "ambient": self.ambient(),
             "favorites": self.favorites(),
@@ -541,6 +546,7 @@ class Backend:
             "settings": self.public_settings(),
             "version": core.VERSION,
             "update": self.updater.public(),
+            "share": self.share.public(),
             "dataDir": core.DATA_DIR,
         }
 
@@ -655,13 +661,21 @@ class Backend:
             self.settings["build_mode"] = self.source.build_mode
         if data.get("language") in ("da", "en"):
             self.settings["language"] = data["language"]
+        # Deling: slået til som standard, men intet sendes, før beskeden om det er vist
+        # ("share_notice"). Slås det fra, slettes profilen på serveren.
+        if data.get("share_notice"):
+            self.settings["share_notice"] = True
+        if "share" in data:
+            self.settings["share"] = bool(data["share"])
+            if not self.settings["share"]:
+                self.share.stop()
         if "ontop" in data:
             self.settings["ontop"] = bool(data["ontop"])
             if self.window:
                 self.window.on_top = self.settings["ontop"]
         self.save_settings()
         # Siden skal kunne se ændringen med det samme, ikke først ved næste poll.
-        self.state = dict(self.state, target=core.TARGET_LEVEL, settings=self.public_settings())
+        self.state = dict(self.state, target=core.TARGET_LEVEL, settings=self.public_settings(), share=self.share.public())
         if data.get("ui") in WEB_DIRS and data["ui"] != self.ui:
             self.switch_ui(data["ui"])
 
@@ -768,6 +782,11 @@ def make_handler(backend):
                     return self.json(backend.match_detail(int(m[1])))
                 if path == "/api/postgame":
                     return self.json(backend.postgame_details())
+                if path == "/api/friends":
+                    return self.json(backend.friends.list())
+                m = re.fullmatch(r"/api/friend/([\w-]+)", path)
+                if m:
+                    return self.json(backend.friends.friend(m[1]))
                 if path == "/api/achievements":
                     return self.json({"achievements": backend.achievements, "rank": backend.rank()})
                 m = re.fullmatch(r"/img/icon/(\d+)", path)
@@ -803,9 +822,14 @@ def make_handler(backend):
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length) if length else b""
-            if self.path not in ("/api/settings", "/api/update", "/api/update-check") \
+            if self.path not in ("/api/settings", "/api/update", "/api/update-check", "/api/friends") \
                     or self.headers.get("X-Token") != backend.token:
                 return self.send(b"forbidden", "text/plain", code=403)
+            if self.path == "/api/friends":
+                try:
+                    return self.json(backend.friends.action(json.loads(body or b"{}")))
+                except Exception as e:
+                    return self.send(str(e).encode(), "text/plain", code=400)
             if self.path == "/api/update-check":
                 result = backend.updater.check()
                 return self.json({"result": result, "update": backend.updater.public(), "version": core.VERSION})

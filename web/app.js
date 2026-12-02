@@ -185,6 +185,22 @@ function updateNav() {
   $("#ach-count").textContent = all ? `${got}/${all}` : "";
 }
 
+// Beskeden om deling: vises én gang (første gang efter opdateringen). Delingen starter
+// først, når den har været vist.
+function shareNotice() {
+  const sh = S.share;
+  if (!sh || sh.notice || !sh.enabled || S.demo || !S.connected || $("#share-note")) return;
+  const el = document.createElement("div");
+  el.id = "share-note";
+  el.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:90;padding:14px 16px;border-radius:14px;background:#111a30;border:1px solid rgba(220,187,114,.45);box-shadow:0 20px 60px rgba(0,0,0,.7);font-size:12.5px;line-height:1.5";
+  el.innerHTML = `<b style="display:block;color:#fbeecb;font-size:14px;margin-bottom:6px">Din profil deles nu med andre, der bruger ARAM Mastery</b>
+    <span>Dine egne tal (mastery, achievements og gemte ARAM-kampe) sendes til appens server, så dine venner kan se dem på Venner-siden i den nye brugerflade. Det kan slås fra under Settings → Deling.</span>
+    <div style="text-align:right;margin-top:10px"><button class="ghost-btn">Luk</button></div>`;
+  document.body.appendChild(el);
+  $("button", el).addEventListener("click", () => el.remove());
+  post({ share_notice: true });
+}
+
 // ---------------------------------------------------------------- tegning
 
 function render() {
@@ -198,6 +214,7 @@ function render() {
   updateBar();
   showToasts();
   checkCelebrations();
+  shareNotice();
 
   let next;
   if (!S.connected) next = "waiting";

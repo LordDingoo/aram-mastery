@@ -74,7 +74,9 @@ Alt beregnes ud fra data, som League-klienten faktisk leverer. Det, der ikke fin
 - **Mastery efter en kamp.** Klienten opdaterer kun sine mastery-tal, når den starter. Appen læser derfor mastery-opdateringen efter hver kamp og viser de nye tal med det samme.
 - **Skins, rerolls og bænk-valg.** Klienten gemmer ikke, hvilket skin du brugte, eller hvad der skete i champ select. Appen registrerer det selv fra den version, hvor funktionen kom, og frem. Indtil den har set dig spille en champion, bruges dit nyeste ejede skin.
 - **Holdanalysen** bygger på klientens egne champion-data (roller, AD/AP og spillestil). Den er vejledende og kan rettes i `champion_roles.json`.
-- **Data** ligger lokalt i `%LOCALAPPDATA%\ARAM Mastery\`. Ingen cloud og ingen eksterne statistik-tjenester.
+- **Data** ligger lokalt i `%LOCALAPPDATA%\ARAM Mastery\`. Ingen eksterne statistik-tjenester.
+- **Deling** (kan slås fra under Indstillinger → Deling): appen sender spillerens egne tal (Riot ID, mastery, achievement-tal og de gemte ARAM-kampe uden andre spilleres navne) til delingsserveren, så andre med appen kan se dem på Venner-siden. Intet sendes, før appen har vist beskeden om det, og slås deling fra, slettes profilen på serveren. Serveren er `server/server.py` (stdlib + SQLite) og kører på `kodeskuret.duckdns.org/aram-mastery`; appens del er `share.py`.
+- **Venner-siden** henter spillere uden appen fra League-klienten (mastery og de seneste 20 kampe) i `friends.py`. `riot.py` er et valgfrit tilskud med en Riot API-nøgle (ældre almindelige ARAM-kampe); nøglen ligger aldrig i repoet.
 
 ## Kør fra kildekoden
 

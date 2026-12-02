@@ -38,6 +38,11 @@ function renderSettings(fresh) {
         ${seg("st-ui", [["Ny", "new"], ["Klassisk", "classic"]], "classic")}</div>
     </section>
     <section class="glass set-card">
+      <h3>Deling</h3>
+      <div class="set-row"><span>Del min profil med andre, der bruger appen<br><span class="muted small">Dine egne tal sendes til ARAM Masterys server: Riot ID, mastery, achievements og dine gemte ARAM-kampe. Så kan dine venner se dem på Venner-siden i den nye brugerflade. Slår du det fra, slettes din profil på serveren.</span></span>
+        <label class="switch"><input type="checkbox" id="st-share"><i></i></label></div>
+    </section>
+    <section class="glass set-card">
       <h3>Opdatering</h3>
       <div class="set-row"><span>Du har version ${esc(S.version || "")}<br><span class="muted small" id="st-upd-msg">Appen tjekker selv hver halve time</span></span>
         <button class="ghost-btn" id="st-upd">Søg efter opdatering</button></div>
@@ -49,7 +54,7 @@ function renderSettings(fresh) {
     </section>
     <section class="glass set-card">
       <h3>Data</h3>
-      <p class="muted">Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger.</p>
+      <p class="muted">Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger. Er deling slået til, sendes en kopi af dine egne tal også til serveren.</p>
       <div class="set-row"><span class="muted">Mappe</span><code id="st-dir"></code></div>
       <p class="muted small">Champion-klassificeringen til holdanalysen kan rettes i <code>champion_roles.json</code> i samme mappe.</p>
     </section>
@@ -63,6 +68,7 @@ function renderSettings(fresh) {
   $("#st-sound").checked = ui.sound === true;
   $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); });
   bindSeg("st-ui", v => { if (v !== "classic") post({ ui: v }); });
+  $("#st-share").addEventListener("change", e => post({ share: e.target.checked }));
   $("#st-upd").addEventListener("click", checkForUpdate);
   $("#st-pn").addEventListener("click", openPatchNotes);
   $("#st-test-cel").addEventListener("click", () => {
@@ -95,6 +101,7 @@ function updateSettings() {
   if (!$("#st-target")) return;
   $("#st-target").textContent = S.target;
   $("#st-ontop").checked = !!S.settings.onTop;
+  $("#st-share").checked = !!(S.share && S.share.enabled);
   const on = !!S.settings.buildEnabled;
   $("#build-panel").classList.toggle("on", on);
   $("#build-on").checked = on;

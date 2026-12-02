@@ -15,6 +15,11 @@ PAGES.settings = {
       ${card(T("Opdatering", "Update"),
         row(`${T("Du har version", "You have version")} ${esc(S.version || "")}<small id="st-upd-msg">${T("Appen tjekker selv hver halve time", "The app checks by itself every half hour")}</small>`, `<button class="btn" id="st-upd">${T("Søg efter opdatering", "Check for update")}</button>`)
         + row(`<span class="muted">${T("Alle ændringer i appen, nyeste først", "Every change in the app, newest first")}</span>`, `<button class="btn" id="st-pn">Patch notes</button>`))}
+      ${card(T("Deling", "Sharing"),
+        row(T("Del min profil med andre, der bruger appen", "Share my profile with others who use the app"), `<label class="switch"><input type="checkbox" id="st-share"><i></i></label>`,
+          T("Dine egne tal sendes til ARAM Masterys server: Riot ID, mastery, achievements og dine gemte ARAM-kampe. Så kan dine venner se hele din historik på Venner-siden, og du kan se deres. Slår du det fra, slettes din profil på serveren.",
+            "Your own numbers are sent to the ARAM Mastery server: Riot ID, mastery, achievements and your saved ARAM games. Then your friends can see your whole history on the Friends page, and you can see theirs. If you turn it off, your profile on the server is deleted."))
+        + row(`<span class="muted" id="st-share-msg"></span>`, ""))}
       ${card(T("Sprog", "Language"), row(T("Appens sprog", "The app's language"), seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "da")))}
       ${card(T("Vindue", "Window"), row(T("Altid øverst over andre vinduer", "Always on top of other windows"), `<label class="switch"><input type="checkbox" id="st-ontop"><i></i></label>`,
         T("Vinduets størrelse huskes til næste gang", "The window size is remembered for next time")))}
@@ -27,8 +32,8 @@ PAGES.settings = {
         row(T("Lav et tilfældigt build i champ select", "Make a random build in champ select"), `<label class="switch"><input type="checkbox" id="build-on"><i></i></label>`,
           T("Vises i loading screen og sendes til shoppen i spillet", "Shown in the loading screen and sent to the in-game shop"))
         + row("Items", seg("build-mode", [[T("Passer til champion", "Fits the champion"), "champ"], [T("Total tilfældig", "Totally random"), "random"]], S.settings.buildMode)), "build-panel")}
-      ${card("Data", `<p class="muted">${T("Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger.",
-          "Everything is saved locally on your computer: saved games, skins, champ select records, achievements and settings.")}</p>
+      ${card("Data", `<p class="muted">${T("Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger. Er deling slået til, sendes en kopi af dine egne tal også til serveren.",
+          "Everything is saved locally on your computer: saved games, skins, champ select records, achievements and settings. If sharing is on, a copy of your own numbers is also sent to the server.")}</p>
         ${row(`<span class="muted">${T("Mappe", "Folder")}</span>`, `<code id="st-dir"></code>`)}
         ${row(`<span class="muted">${T("Gemte kampe", "Saved games")}</span>`, `<b id="st-games"></b>`)}
         <p class="hint">${T("Champion-klassificeringen til holdanalysen kan rettes i", "The champion classification for the team analysis can be adjusted in")} <code>champion_roles.json</code> ${T("i samme mappe.", "in the same folder.")}</p>`)}
@@ -42,6 +47,7 @@ PAGES.settings = {
     $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
     $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
     bindSeg("st-lang", v => post({ language: v }));
+    $("#st-share").addEventListener("change", e => post({ share: e.target.checked }));
     $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
     bindSeg("build-mode", v => post({ build_mode: v }));
     $("#st-fx").checked = FX.on;
@@ -67,6 +73,14 @@ function updateSettings() {
   selSeg("build-mode", S.settings.buildMode);
   $("#st-dir").textContent = S.dataDir || "";
   $("#st-games").textContent = fmt(S.games || 0);
+  const sh = S.share || {};
+  $("#st-share").checked = !!sh.enabled;
+  $("#st-share").disabled = !!S.demo;
+  $("#st-share-msg").textContent = S.demo ? T("Demo-data deles ikke.", "Demo data is not shared.")
+    : !sh.enabled ? T("Deling er slået fra. Intet sendes.", "Sharing is off. Nothing is sent.")
+    : sh.status === "ok" ? T(`Din profil er delt · ${fmt(sh.games)} kampe sendt`, `Your profile is shared · ${fmt(sh.games)} games sent`)
+    : sh.status === "offline" ? T("Kunne ikke kontakte serveren – prøver igen om lidt.", "Could not reach the server – trying again shortly.")
+    : T("Starter om et øjeblik…", "Starting in a moment…");
 }
 
 async function checkForUpdate() {

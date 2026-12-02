@@ -12,6 +12,11 @@ const TIERS_EN = { Bronze: "Bronze", Sølv: "Silver", Guld: "Gold", Platin: "Pla
 
 const EXACT = {
   // skift af brugerflade (3.0.0) og visning uden League
+  "Deling": "Sharing", "Del min profil med andre, der bruger appen": "Share my profile with others who use the app",
+  "Dine egne tal sendes til ARAM Masterys server: Riot ID, mastery, achievements og dine gemte ARAM-kampe. Så kan dine venner se dem på Venner-siden i den nye brugerflade. Slår du det fra, slettes din profil på serveren.": "Your own numbers are sent to the ARAM Mastery server: Riot ID, mastery, achievements and your saved ARAM games. Then your friends can see them on the Friends page in the new interface. If you turn it off, your profile on the server is deleted.",
+  "Alt gemmes lokalt på din computer: gemte kampe, skins, champ select-registreringer, achievements og indstillinger. Er deling slået til, sendes en kopi af dine egne tal også til serveren.": "Everything is saved locally on your computer: saved games, skins, champ select records, achievements and settings. If sharing is on, a copy of your own numbers is also sent to the server.",
+  "Din profil deles nu med andre, der bruger ARAM Mastery": "Your profile is now shared with others who use ARAM Mastery",
+  "Dine egne tal (mastery, achievements og gemte ARAM-kampe) sendes til appens server, så dine venner kan se dem på Venner-siden i den nye brugerflade. Det kan slås fra under Settings → Deling.": "Your own numbers (mastery, achievements and saved ARAM games) are sent to the app's server, so your friends can see them on the Friends page in the new interface. It can be turned off under Settings → Sharing.",
   "Brugerflade": "Interface", "Den nye eller den klassiske": "The new one or the classic", "Ny": "New", "Klassisk": "Classic",
   "Den nye har bredt vindue, Indsigt og MVP/SVP. Alle dine data er de samme.": "The new one has a wide window, Insights and MVP/SVP. All your data stays the same.",
   "League-klienten er lukket - viser gemte data": "The League client is closed - showing saved data",

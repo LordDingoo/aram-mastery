@@ -16,7 +16,7 @@ let lastJson = "";
 let current = "";                 // hvilken visning der er tegnet
 const PAGES = {};                 // navn -> { title(), render(fresh, arg) }
 const route = { tab: "dashboard", over: null, depth: 0 };
-const TABS = ["live", "dashboard", "champions", "insights", "achievements", "history", "settings"];
+const TABS = ["live", "dashboard", "champions", "insights", "friends", "achievements", "history", "settings"];
 const IN_GAME = ["GameStart", "InProgress", "Reconnect"];
 
 // ---------------------------------------------------------------- hjælpere
@@ -82,6 +82,7 @@ const SVG = {
   history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
   settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   live: '<path d="M5 12a7 7 0 0 1 14 0M8.500 12a3.500 3.500 0 0 1 7 0"/><circle cx="12" cy="12" r="1"/>',
+  friends: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500"/><circle cx="17.500" cy="9" r="2.400"/><path d="M16.500 14.600c2.700.2 4.500 2 4.500 4.900"/>',
 };
 const svg = (name, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${SVG[name] || ""}</svg>`;
 
@@ -172,6 +173,7 @@ function countUp(el, to, ms = 1100, format = fmt) {
 function parseHash() {
   const [a, b] = location.hash.replace(/^#\/?/, "").split("/");
   if ((a === "champ" || a === "match") && b) route.over = { type: a, id: +b };
+  else if (a === "friend" && b) route.over = { type: a, id: b };
   else { route.over = null; if (TABS.includes(a)) route.tab = a; }
 }
 function go(path) {
@@ -200,7 +202,7 @@ function liveKind() {
 let liveWas = false;
 
 const NAV = () => [
-  ["dashboard", T("Overblik", "Overview")], ["champions", "Champions"], ["insights", T("Indsigt", "Insights")],
+  ["dashboard", T("Overblik", "Overview")], ["champions", "Champions"], ["insights", T("Indsigt", "Insights")], ["friends", T("Venner", "Friends")],
   ["achievements", "Achievements"], ["history", T("Kampe", "Matches")], ["settings", T("Indstillinger", "Settings")],
 ];
 let navLang = "";
@@ -219,9 +221,10 @@ $("#nav").addEventListener("click", e => { const b = e.target.closest("button[da
 document.addEventListener("click", e => {
   const ctl = e.target.closest("button, a, input, select, label, summary");
   if (ctl) { if (ctl.dataset.go) setTab(ctl.dataset.go); return; }
-  const hit = e.target.closest("[data-match], [data-champ], [data-go]");
+  const hit = e.target.closest("[data-match], [data-champ], [data-friend], [data-go]");
   if (!hit) { if (e.target.closest("#me")) setTab("achievements"); return; }
   if (hit.dataset.match) openMatch(+hit.dataset.match);
+  else if (hit.dataset.friend) { hideTooltip(); go(`friend/${hit.dataset.friend}`); }
   else if (hit.dataset.champ) openChamp(+hit.dataset.champ);
   else setTab(hit.dataset.go);
 });
@@ -331,12 +334,14 @@ function render() {
   if (!updateShell()) return;
   showToasts();
   checkCelebrations();
+  shareNotice();
 
   const o = route.over;
   let next;
   if (!S.connected) next = "waiting";
   else if (o && o.type === "champ" && champ(o.id)) next = `champ:${o.id}`;
   else if (o && o.type === "match") next = `match:${o.id}`;
+  else if (o && o.type === "friend") next = `friend:${o.id}`;
   else next = route.tab === "live" && !liveKind() ? "dashboard" : route.tab;
 
   const fresh = next !== current;
@@ -344,7 +349,7 @@ function render() {
   const [kind, arg] = next.split(":");
   const page = PAGES[kind] || PAGES.waiting;
   if (fresh) setHeader(page.title ? page.title(arg) : "", "");
-  try { page.render(fresh, arg ? +arg : undefined); }
+  try { page.render(fresh, !arg ? undefined : /^\d+$/.test(arg) ? +arg : arg); }
   catch (e) { console.error(e); if (fresh) paint(`<div class="empty"><h3>${T("Noget gik galt", "Something went wrong")}</h3><p>${esc(e.message)}</p></div>`); }
   setBackdrop(kind, arg);
 }

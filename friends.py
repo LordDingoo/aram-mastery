@@ -1,0 +1,504 @@
+"""Venner: slå andre spillere op og sammenlign dem med dig selv.
+
+Kilden er League-klienten, som kan vise enhver spillers mastery og seneste 20 kampe (også
+ARAM: Mayhem) - og din venneliste. Det kræver ingen nøgle. Appen gemmer vennernes ARAM-kampe,
+så historikken vokser, hver gang de bliver opdateret. Findes der en Riot API-nøgle (se
+riot.py), hentes ældre almindelige ARAM-kampe også derfra.
+
+Alt hentes i en baggrundstråd; siden får det, der ligger klar, og tegner sig om, når
+"friendsRev" i tilstanden stiger.
+
+Filer i %LOCALAPPDATA%/ARAM Mastery/friends/:
+  pinned_<mit puuid>.json   {"list": [puuid, ...]}        dem man følger
+  p_<puuid>.json            profil, mastery og gemte kampe for én spiller
+  games/<gameId>.json       alle 10 spillere i en kamp (til MVP/SVP)
+"""
+
+import hashlib
+import os
+import queue
+import random
+import threading
+import time
+import urllib.parse
+
+import core
+import insights
+import riot
+import stats
+
+FOLDER = os.path.join(core.DATA_DIR, "friends")
+STALE_SECONDS = 20 * 60          # så gammel må en vens data være, før den hentes igen
+RIOT_GAMES_PER_REFRESH = 60      # ældre ARAM-kampe pr. opdatering (ét kald pr. kamp)
+ONLINE = ("chat", "away", "dnd", "mobile")
+
+
+def detail_from(g):
+    """Alle spillere i en kamp (klientens format) - som core.game_detail, men med puuid."""
+    who = {pi["participantId"]: pi.get("player", {}) for pi in g.get("participantIdentities", [])}
+    players = []
+    for p in g.get("participants", []):
+        st, pl = p.get("stats", {}), who.get(p["participantId"], {})
+        players.append({
+            "champ": p["championId"], "team": p["teamId"], "puuid": pl.get("puuid"),
+            "name": pl.get("gameName") or pl.get("summonerName") or "", "tag": pl.get("tagLine") or "",
+            "win": bool(st.get("win")), "k": st.get("kills", 0), "d": st.get("deaths", 0), "a": st.get("assists", 0),
+            "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
+            "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0), "lvl": st.get("champLevel", 0),
+            "items": [st.get(f"item{i}", 0) for i in range(7)]})
+    return {"gameId": g.get("gameId"), "duration": g.get("gameDuration", 0), "mode": g.get("gameMode"),
+            "time": g.get("gameCreation"), "players": players}
+
+
+def same_player(p, prof):
+    if p.get("puuid") and p["puuid"] == prof.get("puuid"):
+        return True
+    return bool(p.get("name")) and (p.get("name", "").lower(), p.get("tag", "").lower()) == \
+        (prof.get("name", "").lower(), prof.get("tag", "").lower())
+
+
+class Friends:
+    def __init__(self, backend):
+        self.b = backend
+        self.rev = 0
+        self.mem = {}              # puuid -> gemte data
+        self.awards = {}           # (puuid, gameId) -> egne tal fra insights.award
+        self.busy = set()
+        self.errors = {}
+        self.queue = queue.Queue()
+        self.chat = (0, [])        # (tidspunkt, vennelisten fra klienten)
+        self.riot_queue = queue.Queue()
+        threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.riot_worker, daemon=True).start()
+
+    # ---- adgang
+
+    def lcu(self):
+        if self.b.demo:
+            return None
+        try:
+            return self.b.source.asset_client()
+        except Exception:
+            return None
+
+    def my_puuid(self):
+        return getattr(self.b.source, "puuid", None)
+
+    def bump(self):
+        self.rev += 1
+
+    # ---- lager
+
+    def pinned(self):
+        if self.b.demo:
+            return list(self.demo())
+        return list(core.load_json(os.path.join(FOLDER, f"pinned_{self.my_puuid()}.json")).get("list", []))
+
+    def set_pinned(self, items):
+        if not self.b.demo and self.my_puuid():
+            core.save_json(os.path.join(FOLDER, f"pinned_{self.my_puuid()}.json"), {"list": items})
+        self.bump()
+
+    def data(self, puuid):
+        if self.b.demo:
+            return self.demo().get(puuid)
+        if puuid not in self.mem:
+            d = core.load_json(os.path.join(FOLDER, f"p_{puuid}.json"))
+            if not d:
+                return None
+            self.mem[puuid] = d
+        return self.mem[puuid]
+
+    def store(self, puuid, d):
+        self.mem[puuid] = d
+        core.save_json(os.path.join(FOLDER, f"p_{puuid}.json"), d)
+
+    def detail(self, game_id):
+        return core.load_json(os.path.join(FOLDER, "games", f"{game_id}.json")) or None
+
+    def has_detail(self, game_id):
+        return os.path.isfile(os.path.join(FOLDER, "games", f"{game_id}.json"))
+
+    # ---- hentning (baggrundstråd)
+
+    def want(self, puuid, force=False):
+        """Sætter en spiller i kø, hvis data mangler eller er gamle."""
+        if self.b.demo or not puuid or puuid in self.busy:
+            return
+        d = self.data(puuid)
+        if not force and d and time.time() - d.get("fetched", 0) < STALE_SECONDS:
+            return
+        if not self.lcu() and not (d and riot.available()) and not self.b.share.can_read():
+            return                                  # intet at hente fra lige nu
+        self.busy.add(puuid)
+        self.queue.put(puuid)
+        self.bump()
+
+    def worker(self):
+        while True:
+            puuid = self.queue.get()
+            try:
+                self.refresh(puuid)
+                self.errors.pop(puuid, None)
+            except Exception as e:
+                self.errors[puuid] = str(e)
+            self.busy.discard(puuid)
+            self.bump()
+
+    def refresh(self, puuid):
+        lcu = self.lcu()
+        d = dict(self.data(puuid) or {"profile": {"puuid": puuid}, "mastery": {}, "games": {}})
+        games = dict(d.get("games", {}))
+        # Har spilleren selv appen og deler, kommer alt fra delingsserveren: hele historikken,
+        # også når League er lukket. Ellers fra klienten (seneste 20 kampe).
+        srv = self.b.share.profile(puuid)
+        if srv:
+            games.update({str(g["id"]): g for g in srv.get("gameList", [])})
+            d.update(profile=dict(srv["profile"], puuid=puuid), mastery=srv.get("mastery", {}), games=games,
+                     fetched=time.time(), shared=True, extra=srv.get("extra") or {}, sharedAt=srv.get("updated"))
+            self.store(puuid, d)
+            return
+        d["shared"] = False
+        if lcu:
+            s = lcu.get(f"/lol-summoner/v2/summoners/puuid/{puuid}")
+            d["profile"] = {"puuid": puuid, "name": s.get("gameName") or s.get("displayName") or "",
+                            "tag": s.get("tagLine") or "", "icon": s.get("profileIconId"),
+                            "level": s.get("summonerLevel"), "private": s.get("privacy") == "PRIVATE"}
+            try:
+                rows = lcu.get(f"/lol-champion-mastery/v1/{puuid}/champion-mastery")
+                d["mastery"] = {str(m["championId"]): [m.get("championLevel", 0), m.get("championPoints", 0)] for m in rows}
+            except Exception:
+                pass
+            try:
+                recent = lcu.get(f"/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19")
+                for g in recent["games"]["games"]:
+                    if g.get("gameMode") in core.ARAM_MODES and str(g.get("gameId")) not in games:
+                        try:
+                            games[str(g["gameId"])] = core.trim_match(g)
+                        except (KeyError, IndexError, TypeError):
+                            pass
+            except Exception:
+                pass                                 # skjult kamphistorik: mastery vises stadig
+            d.update(games=games, fetched=time.time())
+            self.store(puuid, d)
+            self.bump()
+            # Alle 10 spillere i hver kamp (til MVP/SVP), nyeste først
+            missing = sorted((g for g in games.values() if not self.has_detail(g["id"])), key=lambda g: -g["time"])
+            for n, g in enumerate(missing[:40], 1):
+                try:
+                    core.save_json(os.path.join(FOLDER, "games", f"{g['id']}.json"),
+                                   detail_from(lcu.get(f"/lol-match-history/v1/games/{g['id']}")))
+                except Exception:
+                    continue
+                if n % 8 == 0:
+                    self.bump()
+            self.bump()
+        self.riot_queue.put(puuid)
+
+    def riot_worker(self):
+        """Riots API er langsomt (ét kald pr. kamp med pause imellem), så det kører i sin egen
+        tråd og forsinker ikke hentningen fra klienten."""
+        while True:
+            puuid = self.riot_queue.get()
+            try:
+                d = self.data(puuid)
+                if d and riot.available() and d["profile"].get("name"):
+                    self.riot_backfill(puuid, d)
+            except Exception:
+                pass
+            self.bump()
+
+    def riot_backfill(self, puuid, d):
+        """Ældre almindelige ARAM-kampe fra Riots API. Riots puuid er bundet til nøglen, så
+        det slås op igen, hvis nøglen er skiftet."""
+        prof = d["profile"]
+        kh = hashlib.sha1(riot.key().encode()).hexdigest()[:10]
+        r = d.get("riot") or {}
+        if r.get("key") != kh:
+            acc = riot.account(prof["name"], prof["tag"])
+            if not acc:
+                return
+            reg = riot.get("europe", f"/riot/account/v1/region/by-game/lol/by-puuid/{acc['puuid']}") or {}
+            r = {"key": kh, "puuid": acc["puuid"], "cluster": riot.CLUSTERS.get(reg.get("region", "euw1"), "europe")}
+        games, new = d.get("games", {}), {}
+        ids = riot.aram_ids(r["puuid"], r["cluster"])
+        todo = [i for i in ids if i.split("_")[-1] not in games][:RIOT_GAMES_PER_REFRESH]
+        r["known"] = len(ids)
+
+        def save():
+            # Klient-tråden kan have gemt nyt imens: læg kun de nye kampe oven i det nyeste
+            cur = dict(self.data(puuid) or d)
+            cur.update(games=dict(cur.get("games", {}), **new), riot=r)
+            self.store(puuid, cur)
+            self.bump()
+        for n, mid in enumerate(todo, 1):
+            if not riot.available():
+                break
+            g = riot.match(mid, r["cluster"])
+            if not g:
+                continue
+            mine = next((p for p, pi in zip(g["participants"], g["participantIdentities"])
+                         if pi["player"].get("puuid") == r["puuid"]), None)
+            if not mine:
+                continue
+            new[str(g["gameId"])] = core.trim_match(dict(g, participants=[mine]))
+            if not self.has_detail(g["gameId"]):
+                det = detail_from(g)
+                for p in det["players"]:             # Riots puuid siger ikke klienten noget
+                    p["puuid"] = puuid if p["puuid"] == r["puuid"] else None
+                core.save_json(os.path.join(FOLDER, "games", f"{g['gameId']}.json"), det)
+            if n % 10 == 0:
+                save()
+        save()
+
+    # ---- beregning
+
+    def games_of(self, puuid, d):
+        """Spillerens gemte kampe, nyeste først, med score/placering/MVP hvor detaljerne findes."""
+        out = []
+        for g in d.get("games", {}).values():
+            key = (puuid, g["id"])
+            if "score" not in g and key not in self.awards:
+                det = self.detail(g["id"])           # ikke hentet endnu: prøves igen næste gang
+                if det:
+                    players = [dict(p, me=same_player(p, d["profile"])) for p in det["players"]]
+                    try:
+                        a = insights.award(dict(det, players=players))
+                    except Exception:
+                        a = None
+                    self.awards[key] = a["me"] if a else None
+            out.append(dict(g, **(self.awards.get(key) or {})))
+        return sorted(out, key=lambda g: -g["time"])
+
+    def mastery_stats(self, levels):
+        """levels: {champion (tekst): [level, point]}"""
+        target, total = core.TARGET_LEVEL, len(self.b.source.champs) or len(levels)
+        rows = sorted(((int(c), lv, pts) for c, (lv, pts) in levels.items()), key=lambda r: -r[2])
+        hist = [0] * 11
+        for _, lv, _ in rows:
+            hist[min(lv, 10)] += 1
+        hist[0] += max(0, total - len(rows))
+        return {"done": sum(1 for _, lv, _ in rows if lv >= target), "total": total, "target": target,
+                "points": sum(p for _, _, p in rows), "played": sum(1 for _, lv, _ in rows if lv >= 1),
+                "avgLevel": sum(lv for _, lv, _ in rows) / total if total else 0,
+                "levelSum": sum(lv for _, lv, _ in rows), "hist": hist,
+                "top": [{"id": c, "level": lv, "points": p} for c, lv, p in rows[:12]]}
+
+    def build(self, profile, levels, games):
+        table = stats.champ_table(games)
+        champs = sorted(({"champ": c, "games": s["games"], "winrate": s["winrate"], "kda": s["kda"],
+                          "avgDmg": s["avgDmg"]} for c, s in table.items()), key=lambda r: (-r["games"], -r["winrate"]))
+        mins = sum(g["dur"] for g in games) / 60
+        return {"profile": profile, "mastery": self.mastery_stats(levels), "levels": levels,
+                "summary": stats.summary(games), "radar": insights.radar(games), "streak": stats.streaks(games),
+                "awards": insights.award_stats(games), "champs": champs[:8], "games": games[:40],
+                "perMin": {"dmg": sum(g["dmg"] for g in games) / mins, "gold": sum(g.get("gold", 0) for g in games) / mins} if mins else None,
+                "form": [bool(g["win"]) for g in games[:12]][::-1],
+                "modes": sorted({g.get("mode") or "ARAM" for g in games})}
+
+    def view(self, puuid):
+        d = self.data(puuid)
+        if not d:
+            return None
+        out = self.build(d["profile"], d.get("mastery", {}), self.games_of(puuid, d))
+        out.update(fetched=d.get("fetched"), busy=puuid in self.busy, error=self.errors.get(puuid),
+                   pending=sum(1 for g in d.get("games", {}).values() if "score" not in g and not self.has_detail(g["id"])) if not self.b.demo else 0,
+                   riotKnown=(d.get("riot") or {}).get("known"), together=self.together(puuid),
+                   shared=bool(d.get("shared")), extra=d.get("extra") if d.get("shared") else None,
+                   sharedAt=d.get("sharedAt") if d.get("shared") else None)
+        return out
+
+    def me(self):
+        src = self.b.source
+        prof = dict(getattr(src, "me", None) or {}, puuid=self.my_puuid(), me=True)
+        levels = {str(c): [m.get("championLevel", 0), m.get("championPoints", 0)] for c, m in src.mastery.items()}
+        return self.build(prof, levels, self.b.all_matches())
+
+    def together(self, puuid):
+        """Kampe, hvor spilleren var på dit hold (fra dine egne gemte kampe)."""
+        try:
+            mates = self.b.source.load_mates()
+        except Exception:
+            return None
+        n = w = 0
+        champs = {}
+        for m in getattr(self.b.source, "matches", {}).values():
+            p = next((p for p in mates.get(str(m["id"]), []) if p.get("puuid") == puuid), None)
+            if p:
+                n += 1
+                w += int(bool(m["win"]))
+                if p.get("champ"):
+                    champs[p["champ"]] = champs.get(p["champ"], 0) + 1
+        if not n:
+            return None
+        return {"games": n, "wins": w, "winrate": w / n, "topChamp": max(champs, key=champs.get) if champs else 0}
+
+    @staticmethod
+    def row(v):
+        m, s, a = v["mastery"], v["summary"], v["awards"]
+        return {"puuid": v["profile"].get("puuid"), "name": v["profile"].get("name", ""), "tag": v["profile"].get("tag", ""),
+                "icon": v["profile"].get("icon"), "level": v["profile"].get("level"), "me": bool(v["profile"].get("me")),
+                "done": m["done"], "total": m["total"], "points": m["points"], "levelSum": m["levelSum"],
+                "played": m["played"], "top": [t["id"] for t in m["top"][:3]],
+                "games": s["games"], "winrate": s.get("winrate"), "kda": s.get("kda"), "form": v["form"],
+                "mvp": a.get("mvp", 0), "svp": a.get("svp", 0), "avgScore": a.get("avgScore"),
+                "busy": v.get("busy", False), "fetched": v.get("fetched"), "together": v.get("together"),
+                "shared": v.get("shared", False)}
+
+    # ---- til siden
+
+    def chat_friends(self):
+        """Vennelisten fra klienten (højst hvert 20. sekund)."""
+        lcu = self.lcu()
+        if not lcu:
+            return self.chat[1]
+        if time.time() - self.chat[0] > 20:
+            try:
+                rows = lcu.get("/lol-chat/v1/friends")
+                self.chat = (time.time(), [
+                    {"puuid": f["puuid"], "name": f.get("gameName") or f.get("name") or "", "tag": f.get("gameTag") or "",
+                     "icon": f.get("icon") if (f.get("icon") or 0) >= 0 else None,
+                     "online": f.get("availability") in ONLINE, "state": f.get("availability"),
+                     "inLol": f.get("product") == "league_of_legends"}
+                    for f in rows if f.get("puuid") and f.get("gameName")])
+            except Exception:
+                self.chat = (time.time(), self.chat[1])
+        return self.chat[1]
+
+    def list(self):
+        pinned = self.pinned()
+        rows, waiting = [], []
+        for p in pinned:
+            self.want(p)
+            v = self.view(p)
+            if v:
+                rows.append(self.row(v))
+            else:
+                waiting.append({"puuid": p, "busy": p in self.busy, "error": self.errors.get(p)})
+        chat = self.chat_friends()
+        names = {f["puuid"]: f for f in chat}
+        for w in waiting:
+            w.update({k: names.get(w["puuid"], {}).get(k) for k in ("name", "tag", "icon")})
+        have = set(pinned)
+        try:
+            mates = stats.teammates(self.b.all_matches(), self.b.source.load_mates(), min_games=2, recent=10 ** 6)
+        except Exception:
+            mates = []
+        by_name = {}
+        try:
+            for game in self.b.source.load_mates().values():
+                for p in game:
+                    by_name[(p.get("name"), p.get("tag"))] = p.get("puuid")
+        except Exception:
+            pass
+        played = [dict(puuid=by_name.get((m["name"], m["tag"])), name=m["name"], tag=m["tag"], games=m["games"],
+                       winrate=m["winrate"], topChamp=m["topChamp"]) for m in mates]
+        played = [dict(m, online=names.get(m["puuid"], {}).get("online", False))
+                  for m in played if m["puuid"] and m["puuid"] not in have][:12]
+        shown = {m["puuid"] for m in played}
+        # Hvem af dem har appen? De står forrest - dem kan man se hele historikken for.
+        app = self.b.share.lookup([f["puuid"] for f in chat] + [m["puuid"] for m in played])
+        played = [dict(m, app=m["puuid"] in app) for m in played]
+        sugg = sorted((dict(f, app=f["puuid"] in app) for f in chat if f["puuid"] not in have and f["puuid"] not in shown),
+                      key=lambda f: (not f["app"], not f["inLol"], not f["online"], f["name"].lower()))
+        return {"me": self.row(self.me()), "friends": rows, "waiting": waiting, "suggestions": sugg, "played": played,
+                "clientOnline": bool(self.lcu()) or self.b.demo, "riotKey": riot.available(), "target": core.TARGET_LEVEL,
+                "sharing": self.b.share.can_read()}
+
+    def friend(self, puuid):
+        self.want(puuid)
+        v = self.view(puuid)
+        base = {"pinned": puuid in self.pinned(), "me": self.me(), "clientOnline": bool(self.lcu()) or self.b.demo}
+        if not v:
+            f = next((f for f in self.chat[1] if f["puuid"] == puuid), {})
+            return dict(base, loading=True, busy=puuid in self.busy, error=self.errors.get(puuid),
+                        profile={"puuid": puuid, "name": f.get("name", ""), "tag": f.get("tag", ""), "icon": f.get("icon")})
+        return dict(base, **v)
+
+    def lookup(self, riot_id):
+        """puuid for "Navn#TAG" via klienten. Kaster ValueError med en nøgle til fejlteksten."""
+        lcu = self.lcu()
+        if not lcu:
+            raise ValueError("offline")
+        name, _, tag = riot_id.strip().partition("#")
+        name, tag = name.strip(), tag.strip()
+        if not name or not tag:
+            raise ValueError("format")
+        for f in self.chat[1]:                       # allerede på vennelisten?
+            if (f["name"].lower(), f["tag"].lower()) == (name.lower(), tag.lower()):
+                return f["puuid"]
+        q = urllib.parse.quote
+        for path in (f"/lol-summoner/v1/alias/lookup?gameName={q(name)}&tagLine={q(tag)}",
+                     f"/lol-summoner/v1/summoners?name={q(name + '#' + tag)}"):
+            try:
+                s = lcu.get(path)
+                if s and s.get("puuid"):
+                    return s["puuid"]
+            except Exception:
+                continue
+        raise ValueError("notfound")
+
+    def action(self, data):
+        """POST /api/friends: {add: puuid | "Navn#TAG"} | {remove: puuid} | {refresh: puuid | "all"}"""
+        if self.b.demo:
+            return {"ok": True}
+        pinned = self.pinned()
+        if data.get("add"):
+            who = str(data["add"])
+            try:
+                puuid = self.lookup(who) if "#" in who else who
+            except ValueError as e:
+                return {"ok": False, "error": str(e)}
+            if puuid == self.my_puuid():
+                return {"ok": False, "error": "self"}
+            if puuid not in pinned:
+                self.set_pinned(pinned + [puuid])
+            self.want(puuid)
+            return {"ok": True, "puuid": puuid}
+        if data.get("remove"):
+            self.set_pinned([p for p in pinned if p != data["remove"]])
+        if data.get("refresh"):
+            for p in (pinned if data["refresh"] == "all" else [data["refresh"]]):
+                self.want(p, force=True)
+        return {"ok": True}
+
+    # ---- demo: opdigtede venner, så siden kan ses uden klienten
+
+    DEMO_NAMES = [("Bridge Troll", "ARAM"), ("Poro Enjoyer", "EUW"), ("Snowball King", "HIT"),
+                  ("Nexus Ninja", "0001"), ("Ice Queen", "FROST"), ("Kite Runner", "ADC")]
+
+    def demo(self):
+        if hasattr(self, "demo_data"):
+            return self.demo_data
+        champs = list(self.b.source.champs)
+        out = {}
+        for n, (name, tag) in enumerate(self.DEMO_NAMES):
+            rnd = random.Random(n + 11)
+            skill = rnd.uniform(.35, 1.1)
+            levels = {}
+            for c in champs:
+                if rnd.random() < .12:
+                    continue
+                lv = min(30, max(1, int(rnd.gauss(6.5 * skill + 1, 3.2))))
+                levels[str(c)] = [lv, lv * 7600 + rnd.randint(0, 6000)]
+            mains = rnd.sample(champs, 7)
+            games, now = {}, int(time.time() * 1000)
+            for i in range(rnd.randint(14, 26)):
+                win = rnd.random() < .42 + .14 * skill
+                k, d, a = rnd.randint(3, 22), rnd.randint(3, 15), rnd.randint(8, 42)
+                score = round(rnd.uniform(5.5, 9) + (1.6 if win else 0) + rnd.random() * 2, 2)
+                rank = max(1, min(5, int(6.4 - score / 2.1)))
+                games[str(9000 + n * 100 + i)] = {
+                    "id": 9000 + n * 100 + i, "champ": rnd.choice(mains), "time": now - i * rnd.randint(5, 30) * 3600000,
+                    "dur": rnd.randint(780, 1500), "mode": rnd.choice(["KIWI", "KIWI", "ARAM"]), "win": win, "k": k, "d": d, "a": a,
+                    "dmg": rnd.randint(18000, 72000), "taken": rnd.randint(15000, 70000), "heal": rnd.randint(1500, 26000),
+                    "gold": rnd.randint(11000, 22000), "lvl": 18, "items": [3078, 3153, 6333, 3071, 3111, 3026, 0],
+                    "double": rnd.randint(0, 3), "triple": int(rnd.random() < .3), "quadra": int(rnd.random() < .08), "penta": 0,
+                    "score": score, "rank": rank, "of": 5, "place": max(1, min(10, rank * 2 - int(win))), "players": 10,
+                    "award": ("mvp" if win else "svp") if rank == 1 else None, "kp": rnd.uniform(.4, .8),
+                    "dmgShare": rnd.uniform(.12, .32), "goldShare": rnd.uniform(.16, .25), "takenShare": rnd.uniform(.1, .32),
+                    "topDmg": rank == 1, "topDmgGame": False}
+            out[f"demo-{n}"] = {"profile": {"puuid": f"demo-{n}", "name": name, "tag": tag, "icon": 4560 + n * 3, "level": rnd.randint(90, 640)},
+                                "mastery": levels, "games": games, "fetched": time.time()}
+        self.demo_data = out
+        return out

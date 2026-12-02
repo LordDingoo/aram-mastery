@@ -4,6 +4,19 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.1.0", date: "2026-12-02",
+    da: ["Venner og deling", [
+      "Ny side i den nye brugerflade, Venner: følg dine venner og se et kapløb om, hvem der har flest champions på dit mastery-mål, flest point, bedst winrate og flest MVP- og SVP-titler.",
+      "Tilføj spillere med ét klik fra din venneliste eller fra dem, du spiller mest med. Du kan også slå et hvilket som helst Riot ID op.",
+      "Hver spiller har en profil med en direkte sammenligning mod dig, jeres spillestil oven i hinanden, en mastery-duel champion for champion og spillerens ARAM-kampe.",
+      "Deling: din profil deles nu med andre, der bruger ARAM Mastery, så venner med appen kan se hele hinandens historik - også når League er lukket. Appen sender kun dine egne tal (Riot ID, mastery, achievements og gemte ARAM-kampe). Det kan slås fra under Indstillinger → Deling, og så slettes din profil på serveren.",
+      "Venner uden appen kan stadig følges: for dem viser League-klienten de seneste 20 kampe, og appen gemmer dem, så historikken vokser."]],
+    en: ["Friends and sharing", [
+      "New page in the new interface, Friends: follow your friends and see a race for who has the most champions at your mastery goal, the most points, the best win rate and the most MVP and SVP titles.",
+      "Add players with one click from your friends list or from the people you play with the most. You can also look up any Riot ID.",
+      "Every player has a profile with a head-to-head against you, your playstyles on top of each other, a mastery duel champion by champion and the player's ARAM games.",
+      "Sharing: your profile is now shared with others who use ARAM Mastery, so friends with the app can see each other's whole history - also when League is closed. The app only sends your own numbers (Riot ID, mastery, achievements and saved ARAM games). It can be turned off under Settings → Sharing, and then your profile on the server is deleted.",
+      "Friends without the app can still be followed: for them the League client shows the latest 20 games, and the app saves them, so the history grows."]] },
   { v: "3.0.1", date: "2026-12-02",
     da: ["MVP, SVP og placering 1-10", [
       "Titlerne har fået nye navne, så de passer med andre apps: MVP (guld) er den bedste spiller på det vindende hold, og SVP (blå) er den bedste på det tabende. Før hed de VIP og MVP. Udregningen er den samme.",
