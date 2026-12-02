@@ -1,0 +1,344 @@
+"""ARAM Mastery - indsigter, VIP/MVP og engelske tekster til den nye brugerflade.
+
+Alt her regnes ud fra de samme gemte kampe som
+stats.py: spillestil (radar), form over tid, kalender, tidspunkter på døgnet, items og
+seneste session. Rene funktioner - intet gemmes.
+"""
+
+import math
+import time
+
+from stats import chrono, kda
+
+# ---------------------------------------------------------------- engelske tekster
+#
+# Achievements har navn og beskrivelse på begge sprog; brugerfladen vælger.
+
+ACH_EN = {
+    "pentakill": ("Pentakill", "Get {n} pentakills in total."),
+    "quadrakill": ("Quadrakill", "Get {n} quadra kills in total."),
+    "triplekill": ("Triple Kill", "Get {n} triple kills in total."),
+    "doublekill": ("Double Kill", "Get {n} double kills in total."),
+    "killer": ("First Blood", "Get {n} kills in total."),
+    "kill_frenzy": ("Bloodlust", "Get {n} kills in one game."),
+    "big_kda": ("Masterclass", "Get a KDA of {n} in one game."),
+    "deathless": ("Immortal", "Win {n} games without dying."),
+    "spree": ("Monster", "Get a killing spree of {n} in one game."),
+    "damage_dealer": ("Damage Dealer", "Deal {n} damage to champions in one game."),
+    "damage_total": ("Destroyer", "Deal {n} damage to champions in total."),
+    "gold": ("Gold Rush", "Earn {n} gold in one game."),
+    "healer": ("Lifegiver", "Heal {n} in one game (incl. yourself)."),
+    "heal_total": ("Mender", "Heal {n} in total."),
+    "whole_team": ("The Whole Team", "Heal 5 or more players in {n} games."),
+    "assists": ("Team Player", "Get {n} assists in total."),
+    "assist_frenzy": ("Always There", "Get {n} assists in one game."),
+    "cc_game": ("Control Freak", "Get a CC score of {n} in one game."),
+    "cc_total": ("Jailer", "Get a CC score of {n} in total."),
+    "tank": ("Meat Shield", "Take {n} damage in one game."),
+    "taken_total": ("Steel Wall", "Take {n} damage in total."),
+    "mitigated": ("Impenetrable", "Mitigate {n} damage in one game."),
+    "mitigated_total": ("Bulwark", "Mitigate {n} damage in total."),
+    "frontline_win": ("The Frontline", "Win {n} games where you took over 60,000 damage."),
+    "unstoppable": ("Unstoppable", "Win {n} games in a row."),
+    "comeback": ("Comeback", "Win right after {n} losses in a row."),
+    "wins": ("Victor", "Win {n} ARAM games."),
+    "speedrun": ("Blitzkrieg", "Win a game in under {n} minutes."),
+    "jack": ("Jack of All Trades", "Play {n} different champions in ARAM."),
+    "specialist": ("Specialist", "Play {n} ARAM games with one champion."),
+    "collector": ("Collector", "Reach mastery level 10 on {n} champions."),
+    "target": ("Champion Master", "Reach your mastery goal with {n} champions."),
+    "mastery_points": ("Devoted", "Collect {n} mastery points in total."),
+    "skins": ("Fashionista", "Play with {n} different skins."),
+    "games": ("Veteran", "Play {n} ARAM games."),
+    "hours": ("Time Thief", "Play {n} hours of ARAM."),
+    "mayhem": ("Chaos Lover", "Play {n} games of ARAM: Mayhem."),
+    "classic": ("Classic", "Play {n} games of classic ARAM."),
+    "marathon": ("Marathon", "Play a game longer than {n} minutes."),
+    "daily": ("Daily Dose", "Play {n} ARAM games in one day."),
+    "rerolls": ("Dice Roller", "Use {n} rerolls in total."),
+    "bench": ("Lord of the Bench", "Take {n} champions from the bench."),
+}
+CATEGORY_EN = {"Kamp": "Combat", "Skade": "Damage", "Sejre": "Wins"}
+SINGULAR_EN = {"games": "game", "champions": "champion", "pentakills": "pentakill", "quadra kills": "quadra kill",
+               "triple kills": "triple kill", "double kills": "double kill", "kills": "kill", "assists": "assist",
+               "rerolls": "reroll", "skins": "skin", "hours": "hour", "minutes": "minute", "losses": "loss"}
+
+
+def describe_en(aid, n):
+    desc = ACH_EN.get(aid, ("", ""))[1]
+    if n == 1:
+        for plural, single in SINGULAR_EN.items():
+            desc = desc.replace("{n} " + plural, "{n} " + single)
+    if isinstance(n, float) and not n.is_integer():
+        text = str(n)
+    elif n >= 1000000:
+        text = f"{n / 1000000:g}M"
+    else:
+        text = f"{int(n):,}"
+    return desc.replace("{n}", text)
+
+
+def with_english(achievements):
+    """Tilføjer nameEn/descriptionEn/categoryEn til listen fra stats.update_achievements."""
+    for a in achievements:
+        n = a["next"] if a["next"] is not None else a["tiers"][-1]
+        a["nameEn"] = ACH_EN.get(a["id"], (a["name"],))[0]
+        a["descriptionEn"] = describe_en(a["id"], n) or a["description"]
+        a["categoryEn"] = CATEGORY_EN.get(a["category"], a["category"])
+    return achievements
+
+
+# ---------------------------------------------------------------- spillestil
+
+# Hvad der svarer til "fuldt udslag" på radaren (pr. 10 minutter / pr. minut i ARAM).
+RADAR_REF = {"kills": 9.0, "assists": 22.0, "deaths": 8.0, "dmg": 2600.0, "taken": 2800.0, "heal": 900.0}
+
+
+def radar(games):
+    """Spillestil 0-1 på seks akser + de rå tal bag. None uden kampe."""
+    mins = sum(m["dur"] for m in games) / 60
+    if not games or mins <= 0:
+        return None
+
+    def rate(key, per=1):
+        return per * sum(m.get(key, 0) or 0 for m in games) / mins
+
+    raw = {"kills": rate("k", 10), "assists": rate("a", 10), "deaths": rate("d", 10),
+           "dmg": rate("dmg"), "taken": rate("taken"), "heal": rate("heal")}
+
+    def clamp(v):
+        return round(max(0.04, min(1.0, v)), 3)
+
+    axes = {"kills": clamp(raw["kills"] / RADAR_REF["kills"]),
+            "dmg": clamp(raw["dmg"] / RADAR_REF["dmg"]),
+            "assists": clamp(raw["assists"] / RADAR_REF["assists"]),
+            "heal": clamp(raw["heal"] / RADAR_REF["heal"]),
+            "taken": clamp(raw["taken"] / RADAR_REF["taken"]),
+            "survival": clamp(1.15 - raw["deaths"] / RADAR_REF["deaths"])}
+    return {"axes": axes, "raw": {k: round(v, 1) for k, v in raw.items()}, "games": len(games)}
+
+
+# ---------------------------------------------------------------- overblik
+
+def _day(ms):
+    return time.strftime("%Y-%m-%d", time.localtime(ms / 1000))
+
+
+def insights(games, now_ms=None, item_names=None):
+    now_ms = now_ms or int(time.time() * 1000)
+    rows = chrono(games)
+    if not rows:
+        return None
+    days, modes, items = {}, {}, {}
+    hours, weekdays = [[0, 0] for _ in range(24)], [[0, 0] for _ in range(7)]
+    for m in rows:
+        lt = time.localtime(m["time"] / 1000)
+        w = int(bool(m["win"]))
+        for bucket in (days.setdefault(time.strftime("%Y-%m-%d", lt), [0, 0]), hours[lt.tm_hour],
+                       weekdays[lt.tm_wday], modes.setdefault(m.get("mode") or "ARAM", [0, 0])):
+            bucket[0] += 1
+            bucket[1] += w
+        for iid in (m.get("items") or [])[:6]:
+            if iid:
+                it = items.setdefault(iid, [0, 0])
+                it[0] += 1
+                it[1] += w
+    # Form: winrate i et glidende vindue på 20 kampe (kortere i starten), højst 120 punkter
+    form, window = [], 20
+    wins = [int(bool(m["win"])) for m in rows]
+    for i, m in enumerate(rows):
+        lo = max(0, i - window + 1)
+        form.append({"id": m["id"], "time": m["time"], "win": bool(m["win"]), "champ": m["champ"],
+                     "wr": round(sum(wins[lo:i + 1]) / (i + 1 - lo), 3)})
+    # De første punkter bygger på meget få kampe og svinger vildt - de springes over
+    form = form[(9 if len(form) >= 40 else min(3, max(0, len(form) - 2))):][-120:]
+    # Seneste session: kampe i træk med under 90 minutters pause imellem
+    session = [rows[-1]]
+    for m in reversed(rows[:-1]):
+        if session[-1]["time"] - (m["time"] + m["dur"] * 1000) > 90 * 60000:
+            break
+        session.append(m)
+    session.reverse()
+    today = days.get(_day(now_ms), [0, 0])
+    best_day = max(days.items(), key=lambda kv: (kv[1][0], kv[1][1]))
+    names = item_names or {}
+    top_items = sorted(items.items(), key=lambda kv: (-kv[1][0], -kv[1][1]))[:12]
+
+    def wr(g):
+        return sum(1 for m in g if m["win"]) / len(g) if g else None
+
+    totals = {k: sum(m.get(k, 0) or 0 for m in rows)
+              for k in ("k", "d", "a", "dmg", "taken", "heal", "gold", "dur", "double", "triple", "quadra", "penta")}
+    return {
+        "days": days, "hours": hours, "weekdays": weekdays, "modes": modes, "form": form,
+        "radar": radar(rows), "radarRecent": radar(rows[-20:]),
+        "items": [{"id": i, "name": names.get(i, ""), "games": g, "wins": w} for i, (g, w) in top_items],
+        "today": {"games": today[0], "wins": today[1]},
+        "session": {"games": len(session), "wins": sum(1 for m in session if m["win"]),
+                    "start": session[0]["time"], "end": session[-1]["time"] + session[-1]["dur"] * 1000,
+                    "k": sum(m["k"] for m in session), "d": sum(m["d"] for m in session),
+                    "a": sum(m["a"] for m in session), "champs": [m["champ"] for m in session][-12:],
+                    "results": [bool(m["win"]) for m in session][-12:]},
+        "bestDay": {"day": best_day[0], "games": best_day[1][0], "wins": best_day[1][1]},
+        "trend": {"recent": wr(rows[-30:]), "previous": wr(rows[-60:-30])},
+        "totals": totals,
+        "last20": [{"id": m["id"], "win": bool(m["win"]), "champ": m["champ"], "kda": round(kda(m), 2)}
+                   for m in rows[-20:]],
+    }
+
+
+def skin_table(games):
+    """{skin-id: [kampe, sejre]} for kampe, hvor appen så skinnet."""
+    out = {}
+    for m in games:
+        if m.get("skin"):
+            r = out.setdefault(m["skin"], [0, 0])
+            r[0] += 1
+            r[1] += int(bool(m["win"]))
+    return out
+
+
+# ---------------------------------------------------------------- VIP og MVP
+#
+# Hver spiller i en kamp får en score ud fra sin andel af holdets arbejde: skade, deltagelse
+# i kills, skade taget, heal og guld - minus andel af holdets dødsfald, plus lidt for KDA.
+# En spiller, der laver præcis en femtedel af alt, lander omkring 7,5.
+#   VIP = højeste score på det vindende hold (guld)
+#   MVP = højeste score på det tabende hold (blå)
+# Kræver kampens detaljer (alle 10 spillere), som appen henter i baggrunden.
+
+def player_scores(players):
+    """Score pr. spiller, i samme rækkefølge som players."""
+    teams = {}
+    for p in players:
+        t = teams.setdefault(p["team"], {"k": 0, "d": 0, "dmg": 0, "taken": 0, "heal": 0, "gold": 0, "n": 0})
+        for key in ("k", "d", "dmg", "taken", "heal", "gold"):
+            t[key] += p.get(key, 0) or 0
+        t["n"] += 1
+    out = []
+    for p in players:
+        t = teams[p["team"]]
+        even = 1 / max(t["n"], 1)                       # en lige andel (0,2 med fem på holdet)
+
+        def share(key):
+            return (p.get(key, 0) or 0) / t[key] / even if t[key] else 1.0
+
+        kp = (p["k"] + p["a"]) / t["k"] if t["k"] else 0
+        kda_ratio = (p["k"] + p["a"]) / max(p["d"], 1)
+        score = (3.0 * share("dmg") + 2.5 * min(kp, 1) / 0.6 + 1.5 * share("taken") + 1.0 * min(share("heal"), 3)
+                 + 1.0 * share("gold") - 2.0 * share("d") + min(kda_ratio, 10) / 4)
+        out.append(round(max(score, 0), 2))
+    return out
+
+
+def award(detail):
+    """VIP/MVP og ens egne tal for én kamp. None hvis kampen ikke har begge hold med."""
+    players = (detail or {}).get("players") or []
+    me_i = next((i for i, p in enumerate(players) if p.get("me")), None)
+    if me_i is None or len({p["team"] for p in players}) < 2:
+        return None
+    scores = player_scores(players)
+    best = {}
+    for i, p in enumerate(players):
+        side = "vip" if p.get("win") else "mvp"
+        if side not in best or scores[i] > scores[best[side]]:
+            best[side] = i
+    me = players[me_i]
+    mates = [i for i, p in enumerate(players) if p["team"] == me["team"]]
+
+    def total(key):
+        return sum(players[i].get(key, 0) or 0 for i in mates)
+
+    rank = 1 + sum(1 for i in mates if scores[i] > scores[me_i])
+    mine = {"score": scores[me_i], "rank": rank, "of": len(mates),
+            "award": next((side for side, i in best.items() if i == me_i), None),
+            "kp": round(min((me["k"] + me["a"]) / total("k"), 1), 3) if total("k") else 0,
+            "dmgShare": round(me["dmg"] / total("dmg"), 3) if total("dmg") else 0,
+            "goldShare": round(me["gold"] / total("gold"), 3) if total("gold") else 0,
+            "takenShare": round(me["taken"] / total("taken"), 3) if total("taken") else 0,
+            "topDmg": me["dmg"] >= max(players[i]["dmg"] for i in mates),
+            "topDmgGame": me["dmg"] >= max(p["dmg"] for p in players)}
+
+    def who(i):
+        p = players[i]
+        return {"champ": p["champ"], "name": p.get("name", ""), "score": scores[i], "me": bool(p.get("me"))}
+
+    return {"me": mine, "scores": scores, "awards": {side: i for side, i in best.items()},
+            "vip": who(best["vip"]) if "vip" in best else None, "mvp": who(best["mvp"]) if "mvp" in best else None}
+
+
+def annotate(detail):
+    """Kampens detaljer med score og evt. "vip"/"mvp" på hver spiller (til scoreboardet)."""
+    a = award(detail)
+    if not a:
+        return detail
+    marks = {i: side for side, i in a["awards"].items()}
+    players = [dict(p, score=a["scores"][i], award=marks.get(i)) for i, p in enumerate(detail["players"])]
+    return dict(detail, players=players, me=a["me"])
+
+
+def award_stats(games):
+    """Samlede VIP/MVP-tal for de kampe, hvor detaljerne er hentet (har "score")."""
+    rows = [m for m in games if m.get("score") is not None]
+    n = len(rows)
+    if not n:
+        return {"games": 0, "total": len(games)}
+    wins = [m for m in rows if m["win"]]
+    losses = [m for m in rows if not m["win"]]
+    vip = sum(1 for m in rows if m.get("award") == "vip")
+    mvp = sum(1 for m in rows if m.get("award") == "mvp")
+    ranks = [0] * 5
+    for m in rows:
+        ranks[min(m.get("rank", 5), 5) - 1] += 1
+    champs = {}
+    for m in rows:
+        if m.get("award"):
+            c = champs.setdefault(m["champ"], {"vip": 0, "mvp": 0})
+            c[m["award"]] += 1
+    best = max(rows, key=lambda m: m["score"])
+
+    def avg(key, src=rows):
+        return sum(m.get(key, 0) or 0 for m in src) / len(src) if src else None
+
+    # Længste række af kampe i træk med en titel
+    streak = run = 0
+    for m in chrono(rows):
+        run = run + 1 if m.get("award") else 0
+        streak = max(streak, run)
+    recent = chrono(rows)[-40:]
+    return {
+        "games": n, "total": len(games), "vip": vip, "mvp": mvp,
+        "vipRate": vip / len(wins) if wins else None, "mvpRate": mvp / len(losses) if losses else None,
+        "avgScore": avg("score"), "avgScoreWin": avg("score", wins), "avgScoreLoss": avg("score", losses),
+        "avgRank": avg("rank"), "ranks": ranks, "avgKp": avg("kp"), "avgDmgShare": avg("dmgShare"),
+        "avgGoldShare": avg("goldShare"), "avgTakenShare": avg("takenShare"),
+        "topDmg": sum(1 for m in rows if m.get("topDmg")), "topDmgGame": sum(1 for m in rows if m.get("topDmgGame")),
+        "streak": streak,
+        "best": {"id": best["id"], "champ": best["champ"], "score": best["score"], "time": best["time"],
+                 "k": best["k"], "d": best["d"], "a": best["a"], "win": best["win"]},
+        "champs": sorted(({"champ": c, **v, "count": v["vip"] + v["mvp"]} for c, v in champs.items()),
+                         key=lambda x: -x["count"])[:6],
+        "series": [{"id": m["id"], "score": m["score"], "win": bool(m["win"]), "champ": m["champ"], "time": m["time"],
+                    "award": m.get("award")} for m in recent],
+    }
+
+
+# ---------------------------------------------------------------- rang
+#
+# En titel ud fra hvor mange achievement-levels man har. Ren pynt - men det er rart at
+# have noget at stige i.
+
+RANKS = [(0, "Poro", "Poro"), (.08, "Rekrut", "Recruit"), (.18, "Brokæmper", "Bridge Fighter"),
+         (.3, "Veteran", "Veteran"), (.45, "Afgrundsvandrer", "Abyss Walker"), (.6, "Mester", "Master"),
+         (.75, "Stormester", "Grandmaster"), (.9, "Legende", "Legend")]
+
+
+def rank(got, total):
+    share = got / total if total else 0
+    idx = max(i for i, (need, _, _) in enumerate(RANKS) if share >= need)
+    nxt = RANKS[idx + 1][0] if idx + 1 < len(RANKS) else None
+    lo = RANKS[idx][0]
+    return {"index": idx, "count": len(RANKS), "name": RANKS[idx][1], "nameEn": RANKS[idx][2],
+            "progress": round((share - lo) / (nxt - lo), 3) if nxt else 1.0,
+            "next": RANKS[idx + 1][1] if nxt else None, "nextEn": RANKS[idx + 1][2] if nxt else None,
+            "need": max(0, math.ceil(nxt * total - 1e-9) - got) if nxt else 0}

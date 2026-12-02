@@ -11,6 +11,10 @@ let LANG = "da";
 const TIERS_EN = { Bronze: "Bronze", Sølv: "Silver", Guld: "Gold", Platin: "Platinum", Diamant: "Diamond", Mester: "Master" };
 
 const EXACT = {
+  // skift af brugerflade (3.0.0) og visning uden League
+  "Brugerflade": "Interface", "Den nye eller den klassiske": "The new one or the classic", "Ny": "New", "Klassisk": "Classic",
+  "Den nye har bredt vindue, Indsigt og VIP/MVP. Alle dine data er de samme.": "The new one has a wide window, Insights and VIP/MVP. All your data stays the same.",
+  "League-klienten er lukket - viser gemte data": "The League client is closed - showing saved data",
   // navigation og top
   "Champ select": "Champ select", "I kamp": "In game", "Efter kampen": "After the game", "Dashboard": "Dashboard",
   "Champions": "Champions", "Achievements": "Achievements", "Match History": "Match History", "Settings": "Settings",

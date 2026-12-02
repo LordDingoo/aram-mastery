@@ -59,6 +59,7 @@ def main():
            "--name", NAME, "--icon", os.path.join(ROOT, "assets", "icon.ico"),
            "--version-file", vfile,
            "--add-data", f"{os.path.join(ROOT, 'web')}{sep}web",
+           "--add-data", f"{os.path.join(ROOT, 'web2')}{sep}web2",
            "--add-data", f"{os.path.join(ROOT, 'champion_roles.json')}{sep}.",
            "--distpath", os.path.join(work, "dist"), "--workpath", os.path.join(work, "build"),
            "--specpath", work, os.path.join(ROOT, "aram_mastery.py")]

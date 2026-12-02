@@ -68,7 +68,7 @@ COLLECT = r"""
 
 def collect_mode(mode, result_file):
     """Køres i en underproces pr. fase (demo-data vælges ud fra kommandolinjen)."""
-    sys.argv = ["x", "--demo"] + ([f"--{mode}"] if mode != "select" else [])
+    sys.argv = ["x", "--demo", "--ui", "classic"] + ([f"--{mode}"] if mode != "select" else [])
     sys.path.insert(0, ROOT)
     os.chdir(ROOT)
     import aram_mastery as am

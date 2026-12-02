@@ -33,6 +33,11 @@ function renderSettings(fresh) {
         ${seg("build-mode", [["Passer til champion", "champ"], ["Total tilfældig", "random"]], S.settings.buildMode)}</div>
     </section>
     <section class="glass set-card">
+      <h3>Brugerflade</h3>
+      <div class="set-row"><span>Den nye eller den klassiske<br><span class="muted small">Den nye har bredt vindue, Indsigt og VIP/MVP. Alle dine data er de samme.</span></span>
+        ${seg("st-ui", [["Ny", "new"], ["Klassisk", "classic"]], "classic")}</div>
+    </section>
+    <section class="glass set-card">
       <h3>Opdatering</h3>
       <div class="set-row"><span>Du har version ${esc(S.version || "")}<br><span class="muted small" id="st-upd-msg">Appen tjekker selv hver halve time</span></span>
         <button class="ghost-btn" id="st-upd">Søg efter opdatering</button></div>
@@ -57,6 +62,7 @@ function renderSettings(fresh) {
   bindSeg("build-mode", v => post({ build_mode: v }));
   $("#st-sound").checked = ui.sound === true;
   $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); });
+  bindSeg("st-ui", v => { if (v !== "classic") post({ ui: v }); });
   $("#st-upd").addEventListener("click", checkForUpdate);
   $("#st-pn").addEventListener("click", openPatchNotes);
   $("#st-test-cel").addEventListener("click", () => {

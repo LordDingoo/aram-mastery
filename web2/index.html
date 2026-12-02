@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARAM Mastery</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/pages.css">
+<link rel="icon" href="img/icon.png">
+</head>
+<body class="booting">
+  <!-- Baggrunden: sløret splash der skifter blødt, nordlys, støvkorn der driver, og korn -->
+  <div id="backdrop" aria-hidden="true">
+    <div class="bd-img" id="bd-a"></div>
+    <div class="bd-img" id="bd-b"></div>
+    <div class="bd-aurora"><i></i><i></i><i></i></div>
+    <canvas id="motes"></canvas>
+    <div class="bd-vignette"></div>
+    <div class="bd-grain"></div>
+  </div>
+  <!-- Bølgen: splash der skyller ud fra den champion musen hviler på -->
+  <div id="wave" aria-hidden="true"></div>
+
+  <div id="app">
+    <aside id="side">
+      <div class="brand" data-go="dashboard">
+        <div class="brand-crest"><img src="img/logo.png" alt=""><i></i></div>
+        <div class="brand-text"><h1><span>ARAM</span></h1><small>Mastery</small></div>
+      </div>
+      <nav id="nav" aria-label="Menu"></nav>
+      <div class="side-foot">
+        <div class="goal" id="goal">
+          <span class="kicker" id="goal-label">Mål</span>
+          <div class="stepper"><button id="target-down" aria-label="−">−</button><b id="target">10</b><button id="target-up" aria-label="+">+</button></div>
+        </div>
+        <div class="me" id="me"></div>
+      </div>
+    </aside>
+
+    <main id="main">
+      <header id="topbar">
+        <div class="tb-title"><h2 id="page-title"></h2><span id="page-sub"></span></div>
+        <div class="tb-right">
+          <button class="update-pill" id="update-pill" hidden><i></i><span id="update-text"></span></button>
+          <div class="status-pill" id="status-pill"><i></i><span id="status"></span></div>
+          <button class="search-btn" id="palette-btn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span id="palette-label">Søg</span><kbd>Ctrl K</kbd></button>
+        </div>
+      </header>
+      <div id="view"></div>
+    </main>
+  </div>
+
+  <div id="tooltip"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="palette" hidden></div>
+
+  <!-- Åbningen: emblemet tegner sig selv, mens appen finder klienten -->
+  <div id="boot"><div class="boot-in">
+    <svg viewBox="0 0 120 120"><circle class="b1" cx="60" cy="60" r="54"/><circle class="b2" cx="60" cy="60" r="46"/><path class="b3" d="M60 14 74 60 60 106 46 60Z"/><path class="b3" d="M14 60 60 46 106 60 60 74Z"/></svg>
+    <img src="img/logo.png" alt="">
+    <h1><span>ARAM</span> Mastery</h1>
+  </div></div>
+
+  <script src="js/core.js"></script>
+  <script src="js/fx.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/pages/dashboard.js"></script>
+  <script src="js/pages/champions.js"></script>
+  <script src="js/pages/champion.js"></script>
+  <script src="js/pages/insights.js"></script>
+  <script src="js/pages/history.js"></script>
+  <script src="js/pages/achievements.js"></script>
+  <script src="js/pages/tug.js"></script>
+  <script src="js/pages/live.js"></script>
+  <script src="js/pages/postgame.js"></script>
+  <script src="shared/patchnotes.js"></script>
+  <script src="js/pages/settings.js"></script>
+  <script src="js/pages/celebrate.js"></script>
+  <script src="js/boot.js"></script>
+</body>
+</html>

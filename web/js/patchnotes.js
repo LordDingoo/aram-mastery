@@ -4,6 +4,27 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.0.0", date: "2026-12-02",
+    da: ["Ny brugerflade", [
+      "Appen har fået en helt ny brugerflade med bredt vindue, levende baggrund og champions som kort med dit mest brugte skin. Den er valgt som standard.",
+      "Kan du bedre lide den gamle? Skift mellem \"Ny\" og \"Klassisk\" under Indstillinger → Brugerflade. Alle dine data er de samme i begge.",
+      "Ny side, Indsigt: din spillestil som radar med en titel, kalender, hvornår på døgnet du vinder, mest købte items, multikills og dem du spiller med.",
+      "VIP og MVP: appen henter alle 10 spilleres tal for dine gemte kampe og regner ud, hvem der var bedst på det vindende hold (VIP) og det tabende (MVP). Vises i kamp-historikken, kampvisningen, efter kampen og på Indsigt.",
+      "Efter kampen viser tydeligt, hvem der bar dit hold.",
+      "Champion-siden har fået et skin-galleri (hvilke du ejer, og hvor meget du har spillet med hvert), spillestil mod dit eget snit og Riots profil.",
+      "Appen virker nu også, når League er lukket: den viser dine gemte kampe, statistik, achievements og sidst kendte mastery.",
+      "Champ select, kamp-skærmen og efter kampen kan alle ses uden at scrolle i den nye brugerflade.",
+      "Søg efter en champion eller en side med Ctrl+K."]],
+    en: ["New interface", [
+      "The app has a completely new interface with a wide window, a living background and champions as cards with your most used skin. It is selected by default.",
+      "Prefer the old one? Switch between \"New\" and \"Classic\" under Settings → Interface. All your data is the same in both.",
+      "New page, Insights: your playstyle as a radar with a title, a calendar, what time of day you win, most bought items, multikills and the people you play with.",
+      "VIP and MVP: the app fetches all 10 players' numbers for your saved games and works out who was best on the winning team (VIP) and the losing team (MVP). Shown in the match history, the match view, after the game and on Insights.",
+      "The after-game screen clearly shows who carried your team.",
+      "The champion page has a skin gallery (which ones you own and how much you have played with each), playstyle vs your own average and Riot's profile.",
+      "The app now also works when League is closed: it shows your saved games, stats, achievements and last known mastery.",
+      "Champ select, the in-game screen and the after-game screen all fit without scrolling in the new interface.",
+      "Search for a champion or a page with Ctrl+K."]] },
   { v: "2.9.1", date: "2026-11-30",
     da: ["Rettelse", ["Tovtrækker-baren tæller nu tårne og inhibitorer i ARAM: Mayhem. Riot navngiver tårnene anderledes der, så de blev ikke talt med før."]],
     en: ["Fix", ["The tug-of-war bar now counts towers and inhibitors in ARAM: Mayhem. Riot names the towers differently there, so they weren't counted before."]] },

@@ -3,13 +3,19 @@
 Viser champions i din ARAM champ select og hvilket mastery-level du har på hver af dem,
 statistik og match history pr. champion, og kan lave tilfældige builds.
 
-Brugerfladen er HTML/CSS/JS (mappen web/) i et pywebview-vindue. En lille lokal server
-(kun 127.0.0.1) giver siden data og billeder fra League-klienten via core.py.
+Appen har to brugerflader, som man skifter imellem under Indstillinger:
+  web/   den klassiske (smalt vindue)
+  web2/  den nye (bredt vindue, Indsigt, VIP/MVP, virker uden League)
+Begge er HTML/CSS/JS i et pywebview-vindue og får data og billeder fra den samme lille
+lokale server (kun 127.0.0.1) via core.py.
 
-Start:  python aram_mastery.py                  (rigtig klient)
+Start:  python aram_mastery.py                  (rigtig klient - eller dine gemte data)
         python aram_mastery.py --demo           (falske data: champ select)
         python aram_mastery.py --demo --lobby   (falske data: oversigt)
         python aram_mastery.py --demo --ingame  (falske data: i kamp)
+        python aram_mastery.py --demo --postgame
+        ... --ui classic | --ui new             (vælg brugerflade for denne kørsel)
+        ... --serve 8777                        (kun serveren, ingen vindue - til udvikling)
 """
 
 import ctypes
@@ -23,12 +29,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-
 def unblock_app_files():
     """Fjerner Windows' "hentet fra internettet"-markering (Zone.Identifier) fra appens egne
-    filer. Udpakkes zip-filen fra en download, får alle filer markeringen, og så nægter .NET
-    at indlæse pythonnets Python.Runtime.dll - vinduet kan ikke åbne. Skal ske før webview
-    indlæser .NET. Kun når appen kører som bygget exe."""
+    filer, ellers nægter .NET at indlæse pythonnets DLL fra en udpakket zip. Kun som exe."""
     if not getattr(sys, "frozen", False):
         return
     roots = {os.path.dirname(sys.executable), getattr(sys, "_MEIPASS", "")}
@@ -38,21 +41,23 @@ def unblock_app_files():
                 try:
                     os.remove(os.path.join(base, f) + ":Zone.Identifier")
                 except OSError:
-                    pass          # ingen markering, eller ikke tilladt - exe.config er reserven
+                    pass
 
 
 unblock_app_files()
 
-import webview  # noqa: E402  (skal importeres efter unblock_app_files)
+import core      # noqa: E402
+import insights  # noqa: E402
+import stats     # noqa: E402
+import updater   # noqa: E402
 
-import core
-import stats
-import updater
-
-WEB_DIR = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "web")
+APP_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+WEB_DIRS = {"classic": os.path.join(APP_DIR, "web"), "new": os.path.join(APP_DIR, "web2")}
+SIZES = {"classic": (620, 860), "new": (1280, 860)}
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                  ".js": "application/javascript; charset=utf-8", ".woff2": "font/woff2",
-                 ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml"}
+                 ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
+MIN_SIZE = (440, 560)
 
 
 class Backend:
@@ -60,9 +65,15 @@ class Backend:
 
     def __init__(self, source):
         self.source = source
+        self.demo = isinstance(source, core.DemoSource)
         self.window = None
         self.token = secrets.token_urlsafe(16)
         self.settings = core.load_settings()
+        self.url = ""
+        # Brugerfladen: den nye er standard; --ui vælger for denne kørsel uden at gemme.
+        self.ui = arg_after("--ui") or self.settings.get("ui") or "new"
+        if self.ui not in WEB_DIRS:
+            self.ui = "new"
         try:
             core.TARGET_LEVEL = max(core.MIN_TARGET, min(core.MAX_TARGET,
                                                          int(self.settings["target_level"])))
@@ -79,7 +90,7 @@ class Backend:
         self.last_phase = None
         self.ach_key = None
         self.updater = updater.Updater(core.VERSION)
-        if not isinstance(source, core.DemoSource):
+        if not self.demo:
             self.updater.check_async()
         threading.Thread(target=self.worker, daemon=True).start()
 
@@ -103,11 +114,54 @@ class Backend:
             skins = self.source.load_skins()
         except Exception:
             skins = {}
-        games = [dict(m, skin=skins.get(str(m["id"]))) for m in getattr(self.source, "matches", {}).values()]
+        awards = self.awards()
+        games = []
+        for m in getattr(self.source, "matches", {}).values():
+            a = awards.get(m["id"])
+            games.append(dict(m, skin=skins.get(str(m["id"])), **(a["me"] if a else {})))
         return sorted(games, key=lambda m: -m["time"])
+
+    def awards(self):
+        """{gameId: VIP/MVP-udregning} for de kampe, hvis detaljer er hentet. Regnes kun ud
+        igen, når kampene eller detaljerne har ændret sig."""
+        src = self.source
+        key = (getattr(src, "matches_rev", 0), getattr(src, "details_rev", 0), getattr(src, "puuid", None))
+        cached = getattr(self, "award_cache", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        out = {}
+        for m in list(getattr(src, "matches", {}).values()):
+            try:
+                a = insights.award(src.detail_cached(m["id"]))
+            except Exception:
+                a = None
+            if a:
+                out[m["id"]] = a
+        self.award_cache = (key, out)
+        return out
+
+    def details_pending(self):
+        try:
+            return len(self.source.details_missing()) if self.source.asset_client() else 0
+        except Exception:
+            return 0
 
     def mastery_levels(self):
         return {cid: self.source.info(cid)[1] for cid in self.source.champs}
+
+    def item_names(self):
+        """Item-navne til tooltips. Hentes fra Data Dragon i baggrunden første gang."""
+        b = self.source.builder
+        if not b.names and not getattr(self, "names_started", False):
+            self.names_started = True
+
+            def load():
+                try:
+                    b.load()
+                except Exception:
+                    pass
+            threading.Thread(target=load, daemon=True).start()
+        return b.names
 
     def dashboard(self):
         games = self.all_matches()
@@ -125,15 +179,30 @@ class Backend:
             out["mates"] = stats.teammates(games, mates)
             failed = getattr(self.source, "mates_failed", set())
             out["matesPending"] = sum(1 for m in games if str(m["id"]) not in mates and str(m["id"]) not in failed)
+            if not self.source.asset_client():
+                out["matesPending"] = 0        # uden klienten kan resten ikke hentes lige nu
         except Exception:
             out["mates"], out["matesPending"] = [], 0
+        out["insights"] = insights.insights(games, item_names=self.item_names())
+        out["table"] = stats.champ_table(games)
+        by_id = {m["id"]: m for m in games}
+        for r in out["recent"]:                       # seneste kampe: VIP/MVP og score med
+            m = by_id.get(r["id"], {})
+            r.update({k: m[k] for k in ("award", "score", "rank", "penta", "quadra", "triple") if k in m})
+        out["awards"] = insights.award_stats(games)
+        out["detailsPending"] = self.details_pending()
         return out
+
+    def static(self):
+        """Det der ikke ændrer sig, mens appen kører: roller og titler pr. champion."""
+        src = self.source
+        return {"roles": getattr(src, "roles", {}), "titles": getattr(src, "titles", {}), "version": core.VERSION}
 
     # ---- achievements
 
     def ach_path(self):
         puuid = getattr(self.source, "puuid", None)
-        if isinstance(self.source, core.DemoSource) or not puuid:
+        if self.demo or not puuid:
             return None        # demo-data gemmes ikke
         return os.path.join(core.DATA_DIR, f"achievements_{puuid}.json")
 
@@ -152,7 +221,12 @@ class Backend:
             return
         self.ach_key = key
         path = self.ach_path()
-        saved = core.load_json(path) if path else getattr(self, "demo_ach", {})
+        if path:
+            saved = core.load_json(path)
+            if not saved:      # første gang: overtag ARAM Masterys oplåsninger (med datoer)
+                saved = core.load_json(os.path.join(core.LEGACY_DIR, os.path.basename(path)))
+        else:
+            saved = getattr(self, "demo_ach", {})
         # Format 2 (levels). Fra det gamle format flyttes oplåsningerne over, og de nye
         # levels låses op i stilhed, så man ikke får en bunke notifikationer på én gang.
         silent = saved.get("format") != 2
@@ -161,14 +235,14 @@ class Backend:
             for aid, lv in stats.migrate_legacy(saved["unlocked"]).items():
                 levels.setdefault(aid, {}).update(lv)
         seen_before = set(levels)                # achievements appen har regnet på før
-        self.achievements, new = stats.update_achievements(
+        achievements, new = stats.update_achievements(
             self.all_matches(), mastery, core.TARGET_LEVEL, selects, levels, int(time.time() * 1000))
-        # Helt nye achievements (fx efter en opdatering) låses op i stilhed første gang, så
-        # man ikke får en notifikation for alt det, man allerede har nået.
+        self.achievements = insights.with_english(achievements)
+        # Helt nye achievements (fx efter en opdatering) låses op i stilhed første gang.
         new = [(aid, lvl) for aid, lvl in new if aid in seen_before]
         data = {"format": 2, "levels": levels}
         if path:
-            if data != saved:
+            if data != core.load_json(path):
                 core.save_json(path, data)
         else:
             self.demo_ach = data
@@ -179,16 +253,18 @@ class Backend:
                 top[aid] = max(lvl, top.get(aid, 0))
             for aid, lvl in top.items():
                 a = by_id[aid]
-                self.toasts.append({"id": f"{aid}-{lvl}", "name": a["name"], "icon": a["icon"], "level": lvl,
-                                    "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1],
-                                    "ts": int(time.time() * 1000)})
+                toast = {"id": f"{aid}-{lvl}", "ach": aid, "name": a["name"], "nameEn": a["nameEn"], "icon": a["icon"],
+                         "level": lvl, "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1],
+                         "ts": int(time.time() * 1000)}
+                self.toasts.append(toast)
+                if self.postgame and time.time() * 1000 - self.postgame["ended"] < 15 * 60 * 1000:
+                    self.postgame["achievements"].append(toast)
             self.toasts = self.toasts[-8:]
             self.flash()
-            if self.postgame and time.time() * 1000 - self.postgame["ended"] < 15 * 60 * 1000:
-                for aid, lvl in top.items():
-                    a = by_id[aid]
-                    self.postgame["achievements"].append({"id": aid, "name": a["name"], "icon": a["icon"], "level": lvl,
-                                                          "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1]})
+
+    def rank(self):
+        got = sum(a["level"] for a in self.achievements)
+        return insights.rank(got, sum(a["maxLevel"] for a in self.achievements))
 
     # ---- efter kampen
 
@@ -197,7 +273,7 @@ class Backend:
         src = self.source
         if phase == "ChampSelect":
             self.postgame = None
-        demo_post = isinstance(src, core.DemoSource) and phase == "EndOfGame" and not self.postgame
+        demo_post = self.demo and phase == "EndOfGame" and not self.postgame
         if demo_post or (prev in core.IN_GAME and phase and phase not in core.IN_GAME and phase != "ChampSelect"):
             gid = getattr(src, "current_game_id", None)
             if gid:
@@ -232,13 +308,13 @@ class Backend:
                                "old": max(f(g) for g in same)})
         out["records"] = broken
         mu = getattr(self.source, "last_mastery_update", None)
-        if isinstance(self.source, core.DemoSource):
+        if self.demo:
             c = self.source.info(m["champ"])
             mu = {"gameId": m["id"], "champ": m["champ"], "gained": 1840, "before": c[2] - 1840,
                   "levelBefore": c[1], "level": c[1], "until": c[4] or 3200, "grade": "A-"}
         out["mastery"] = mu if mu and mu.get("gameId") == m["id"] else None
         try:
-            out["full"] = self.source.game_detail(m["id"])
+            out["full"] = insights.annotate(self.source.game_detail(m["id"]))
         except Exception:
             out["full"] = None
         return out
@@ -251,14 +327,15 @@ class Backend:
 
     def check_mastery_ups(self):
         src = self.source
-        if not src.champs or not getattr(src, "mastery", None):
+        if not src.champs or not getattr(src, "mastery", None) or getattr(src, "offline", False):
             return
         puuid = getattr(src, "puuid", None)
-        demo = isinstance(src, core.DemoSource)
-        if not demo and not puuid:
+        if not self.demo and not puuid:
             return
-        path = None if demo else os.path.join(core.DATA_DIR, f"mastery_seen_{puuid}.json")
-        seen = getattr(self, "demo_seen", None) if demo else core.load_json(path)
+        if self.demo:
+            path, seen = None, getattr(self, "demo_seen", None)
+        else:
+            path, seen = core.load_account("mastery_seen", puuid)
         current = {str(cid): m.get("championLevel", 0) for cid, m in src.mastery.items()}
         if seen:
             # En champion man aldrig har spillet står slet ikke på klientens mastery-liste, og
@@ -274,7 +351,7 @@ class Backend:
                 self.flash()
         if current != seen:
             merged = dict(seen or {}, **current)
-            if demo:
+            if self.demo:
                 self.demo_seen = merged
             else:
                 core.save_json(path, merged)
@@ -307,6 +384,7 @@ class Backend:
             my_champ = current["rec"]["final"]
         team_ids = [c for c in [my_champ] + team if c]
         return {"team": team_analysis([self.source.champ_class(c) for c in team_ids]),
+                "mine": my_champ,
                 "candidates": self.recommendations(list(dict.fromkeys(options + mine + bench + team)),
                                                    given=set(options + mine))}
 
@@ -314,8 +392,7 @@ class Backend:
         """Personlige tal for de champions i champ select, og små anbefalingsmærker.
 
         Mærkerne gives kun til champions, man faktisk kan ende med: dem man har fået
-        (eller kan vælge imellem), og bænk/holdkammerater, man selv ejer - man kan ikke
-        tage eller bytte til en champion, man ikke ejer."""
+        (eller kan vælge imellem), og bænk/holdkammerater, man selv ejer."""
         table = stats.champ_table(self.all_matches())
         target = core.TARGET_LEVEL
         out = {}
@@ -346,28 +423,69 @@ class Backend:
         give("Most Played", [c for c in pool if out[c]["games"] >= 1], lambda c: out[c]["games"])
         return out
 
-    def champ_details_extended(self, cid):
-        base = self.champ_details(cid)
-        games = base["matches"]
-        all_games = self.all_matches()
-        base["summary"] = stats.summary(games)
-        base["records"] = stats.records(games)
-        if games:
-            base["records"]["longestRun"] = stats.longest_run_with(all_games, cid)
-        base["streak"] = stats.streaks(games)
-        base["series"] = stats.series(games)
+    def champ_details(self, cid):
+        src = self.source
+        games = src.champ_matches(cid)
         try:
-            sel = self.source.champ_selects().values()
-            base["rerolledAway"] = sum(r.get("rerolledAway", []).count(cid) for r in sel)
-            base["tracked"] = len(sel)
+            data = src.champ_data(cid)
         except Exception:
-            base["rerolledAway"], base["tracked"] = None, 0
-        return base
+            data = {}
+        names = {sk["id"]: sk.get("name", "") for sk in data.get("skins", [])}
+        for sk in data.get("skins", []):
+            for ch in sk.get("chromas", []):
+                names[ch] = sk.get("name", "")
+        by_award = {gid: a["me"] for gid, a in self.awards().items()}
+        for m in games:
+            m["skinName"] = names.get(m.get("skin"), "")
+            m.update(by_award.get(m["id"], {}))
+        try:
+            fav, learned = src.display_skin(cid)
+        except Exception:
+            fav, learned = None, False
+        all_games = self.all_matches()
+        out = {"matches": games, "favorite": fav or 0, "favoriteName": names.get(fav, ""),
+               "favoriteLearned": learned, "title": data.get("title", ""), "modes": core.MODE_NAMES,
+               "summary": stats.summary(games), "records": stats.records(games),
+               "streak": stats.streaks(games), "series": stats.series(games),
+               "overall": stats.summary(all_games),
+               "radar": insights.radar(games), "radarAll": insights.radar(all_games),
+               "style": dict(data.get("playstyleInfo") or {}, damageType=(data.get("tacticalInfo") or {}).get("damageType"))}
+        if games:
+            out["records"]["longestRun"] = stats.longest_run_with(all_games, cid)
+        # Skin-galleri: alle skins, hvilke man ejer, og hvor meget man har spillet med hvert
+        try:
+            owned = set(src.owned_skin_ids())
+        except Exception:
+            owned = set()
+        played = insights.skin_table(games)
+        gallery = []
+        for sk in data.get("skins", []):
+            g, w = played.get(sk["id"], [0, 0])
+            for ch in sk.get("chromas", []):     # chromas tæller med under deres skin
+                cg, cw = played.get(ch, [0, 0])
+                g, w = g + cg, w + cw
+            has = sk.get("base") or sk["id"] in owned or any(ch in owned for ch in sk.get("chromas", []))
+            gallery.append({"id": sk["id"], "name": sk.get("name", ""), "base": bool(sk.get("base")),
+                            "rarity": sk.get("rarity", ""), "owned": bool(has), "games": g, "wins": w})
+        out["skins"] = gallery
+        out["awards"] = insights.award_stats(games)
+        try:
+            sel = src.champ_selects().values()
+            out["rerolledAway"] = sum(r.get("rerolledAway", []).count(cid) for r in sel)
+            out["tracked"] = len(sel)
+        except Exception:
+            out["rerolledAway"], out["tracked"] = None, 0
+        return out
 
     def match_detail(self, game_id):
         stored = next((m for m in self.all_matches() if m["id"] == game_id), None)
+        if stored and stored.get("skin"):
+            try:
+                stored["skinName"] = self.source.skin_info(stored["champ"], stored["skin"])[1]
+            except Exception:
+                pass
         try:
-            full = self.source.game_detail(game_id)
+            full = insights.annotate(self.source.game_detail(game_id))
         except Exception:
             full = None
         sel = None
@@ -375,41 +493,51 @@ class Backend:
             sel = self.source.champ_selects().get(str(game_id))
         except Exception:
             pass
-        return {"match": stored, "full": full, "champSelect": sel, "modes": core.MODE_NAMES}
+        same = [m for m in self.all_matches() if stored and m["champ"] == stored["champ"] and m["id"] != game_id]
+        return {"match": stored, "full": full, "champSelect": sel, "modes": core.MODE_NAMES,
+                "average": stats.summary(same) if same else None}
 
     def public_state(self, st):
+        src = self.source
         ids = list(dict.fromkeys(all_ids(st)))
         champs = {}
         for cid in ids:
-            name, level, points, owned, until = self.source.info(cid)
+            name, level, points, owned, until = src.info(cid)
             champs[cid] = {"id": cid, "name": name, "level": level, "points": points,
-                           "owned": owned, "until": until, "progress": round(self.source.level_progress(cid), 3),
+                           "owned": owned, "until": until, "progress": round(src.level_progress(cid), 3),
                            # Riots nye system: mange levels kræver også mastery-mærker (S- eller bedre)
-                           "marks": self.source.mastery.get(cid, {}).get("markRequiredForNextLevel", 0)}
+                           "marks": src.mastery.get(cid, {}).get("markRequiredForNextLevel", 0)}
+        connected = "overview" in st
         return {
             "status": st.get("status", ""),
-            "connected": "overview" in st,
+            "connected": connected,
+            "clientOnline": connected and not st.get("offline"),
+            "demo": self.demo,
+            "me": getattr(src, "me", None),
             "champs": champs,
             "overview": st.get("overview", []),
             "sections": st.get("sections", []),
             "build": st.get("build"),
             "target": core.TARGET_LEVEL,
-            "matchesRev": getattr(self.source, "matches_rev", 0),
-            "matesRev": getattr(self.source, "mates_rev", 0),
+            "matchesRev": getattr(src, "matches_rev", 0),
+            "matesRev": getattr(src, "mates_rev", 0),
+            "detailsRev": getattr(src, "details_rev", 0),
+            "games": len(getattr(src, "matches", {}) or {}),
             "ambient": self.ambient(),
             "favorites": self.favorites(),
             "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,
             "toasts": self.toasts,
             "celebrations": self.celebrations,
             "phase": st.get("phase"),
-            "currentSkin": getattr(self.source, "current_skin", None),
+            "currentSkin": getattr(src, "current_skin", None),
             "live": st.get("live"),
             "postgame": dict(self.postgame, ready=any(m["id"] == self.postgame["gameId"]
-                                                       for m in getattr(self.source, "matches", {}).values()))
+                                                       for m in getattr(src, "matches", {}).values()))
                         if self.postgame else None,
             # [opnåede levels, levels i alt]
             "achievementCount": [sum(a["level"] for a in self.achievements),
                                  sum(a["maxLevel"] for a in self.achievements)],
+            "rank": self.rank() if self.achievements else None,
             "settings": self.public_settings(),
             "version": core.VERSION,
             "update": self.updater.public(),
@@ -418,7 +546,59 @@ class Backend:
 
     def public_settings(self):
         return {"buildEnabled": self.source.build_enabled, "buildMode": self.source.build_mode,
-                "onTop": self.settings.get("ontop", True), "language": self.settings.get("language", "da")}
+                "onTop": self.on_top(), "language": self.settings.get("language", "da"), "ui": self.ui}
+
+    def on_top(self):
+        """Altid øverst: brugerens eget valg - ellers til for det lille klassiske vindue og fra
+        for det store nye."""
+        return bool(self.settings.get("ontop", self.ui == "classic"))
+
+    def window_size(self):
+        size = self.settings.get(f"window_{self.ui}") or SIZES[self.ui]
+        try:
+            return max(MIN_SIZE[0], int(size[0])), max(MIN_SIZE[1], int(size[1]))
+        except (TypeError, ValueError, IndexError):
+            return SIZES[self.ui]
+
+    def remember_size(self):
+        try:
+            w = self.window
+            if w.width >= MIN_SIZE[0] and w.height >= MIN_SIZE[1]:
+                self.settings[f"window_{self.ui}"] = [w.width, w.height]
+                self.save_settings()
+        except Exception:
+            pass
+
+    def switch_ui(self, ui):
+        """Skifter mellem den klassiske og den nye brugerflade: vinduet får den brugerflades
+        størrelse og indlæser siden igen."""
+        self.remember_size()                 # den gamles størrelse, før vi skifter
+        self.ui = ui
+        self.settings["ui"] = ui
+        self.save_settings()
+        self.state = dict(self.state, settings=self.public_settings())
+        w = self.window
+        if not w:
+            return
+
+        def go():
+            time.sleep(.15)                  # lad svaret på klikket nå frem først
+            try:
+                w.on_top = self.on_top()
+                w.resize(*self.window_size())
+                w.load_url(f"{self.url}&ui={ui}&r={int(time.time())}")
+            except Exception:
+                pass
+        threading.Thread(target=go, daemon=True).start()
+
+    def quit_for_update(self):
+        """Lukker appen, så installeren kan lægge den nye version ind. Lukker vinduet pænt;
+        hænger noget, afsluttes processen alligevel efter et par sekunder."""
+        threading.Timer(3, lambda: os._exit(0)).start()
+        try:
+            self.window.destroy()
+        except Exception:
+            os._exit(0)
 
     def ambient(self):
         """Baggrunden: den champion du har spillet mest, i dit yndlings-skin."""
@@ -435,7 +615,13 @@ class Backend:
         return {"champ": champ, "skin": skin or 0}
 
     def favorites(self):
-        """{champion: mest brugte skin} for de champions hvor appen har set dit skin."""
+        """{champion: mest brugte skin} for de champions hvor appen har set dit skin.
+        Regnes kun ud igen, når kampene har ændret sig."""
+        key = (getattr(self.source, "matches_rev", 0), getattr(self.source, "puuid", None),
+               len(getattr(self.source, "owned_skin_cache", (0, []))[1]))
+        cached = getattr(self, "fav_cache", None)
+        if cached and cached[0] == key:
+            return cached[1]
         try:
             skins = self.source.load_skins()
         except Exception:
@@ -444,8 +630,7 @@ class Backend:
         for m in getattr(self.source, "matches", {}).values():
             skin = skins.get(str(m["id"]))
             if skin:
-                key = (m["champ"], skin)
-                counts[key] = counts.get(key, 0) + 1
+                counts[(m["champ"], skin)] = counts.get((m["champ"], skin), 0) + 1
         # Først dit nyeste ejede skin, derefter overskrevet af det mest brugte hvor appen
         # kender det (sorteret stigende, så det mest brugte vinder).
         try:
@@ -454,39 +639,9 @@ class Backend:
             best = {}
         for (champ, skin), n in sorted(counts.items(), key=lambda kv: kv[1]):
             best[champ] = skin
+        key = (key[0], key[1], len(getattr(self.source, "owned_skin_cache", (0, []))[1]))
+        self.fav_cache = (key, best)
         return best
-
-    def champ_details(self, cid):
-        games = self.source.champ_matches(cid)
-        names = {}
-        for m in games:
-            if m.get("skin") and m["skin"] not in names:
-                try:
-                    names[m["skin"]] = self.source.skin_info(cid, m["skin"])[1]
-                except Exception:
-                    names[m["skin"]] = ""
-            m["skinName"] = names.get(m.get("skin"), "")
-        try:
-            fav, learned = self.source.display_skin(cid)
-        except Exception:
-            fav, learned = None, False
-        fav_name = ""
-        if fav:
-            try:
-                fav_name = self.source.skin_info(cid, fav)[1]
-            except Exception:
-                pass
-        return {"matches": games, "favorite": fav or 0, "favoriteName": fav_name,
-                "favoriteLearned": learned, "modes": core.MODE_NAMES}
-
-    def quit_for_update(self):
-        """Lukker appen, så installeren kan lægge den nye version ind. Lukker vinduet pænt;
-        hænger noget, afsluttes processen alligevel efter et par sekunder."""
-        threading.Timer(3, lambda: os._exit(0)).start()
-        try:
-            self.window.destroy()
-        except Exception:
-            os._exit(0)
 
     def apply_settings(self, data):
         if "target_level" in data:
@@ -504,9 +659,20 @@ class Backend:
             self.settings["ontop"] = bool(data["ontop"])
             if self.window:
                 self.window.on_top = self.settings["ontop"]
-        core.save_settings(self.settings)
+        self.save_settings()
         # Siden skal kunne se ændringen med det samme, ikke først ved næste poll.
         self.state = dict(self.state, target=core.TARGET_LEVEL, settings=self.public_settings())
+        if data.get("ui") in WEB_DIRS and data["ui"] != self.ui:
+            self.switch_ui(data["ui"])
+
+    def save_settings(self):
+        """Gemmer appens indstillinger uden at overskrive det, core selv lægger i filen
+        (sidst sete konto)."""
+        disk = core.load_settings()
+        for k in ("last_puuid", "me"):
+            if k in disk:
+                self.settings[k] = disk[k]
+        core.save_settings(self.settings)
 
 
 def shrunk_winrate(o):
@@ -516,7 +682,8 @@ def shrunk_winrate(o):
 
 def team_analysis(classes):
     """Holdets sammensætning ud fra klientens champion-data (playstyleInfo m.m.).
-    Tallene er 0-1 (andel af det maksimale for 5 champions) og ikke en absolut sandhed."""
+    Tallene er 0-1 (andel af det maksimale for 5 champions) og ikke en absolut sandhed.
+    "flags" er rådene som nøgler - brugerfladen skriver teksten på det valgte sprog."""
     classes = [c for c in classes if c]
     n = len(classes)
     if not n:
@@ -530,17 +697,23 @@ def team_analysis(classes):
     engage = sum(c["crowdControl"] for c in classes) / (3 * n)
     utility = sum(max(c["utility"], 3 if "support" in c["roles"] else 0) for c in classes) / (3 * n)
     tank = sum(c["durability"] for c in classes) / (3 * n)
-    advice = []
+    damage = sum(c["damage"] for c in classes) / (3 * n)
+    flags = []
     if frontline == 0:
-        advice.append("mangler frontline")
+        flags.append("frontline")
     if n >= 3 and ap / dmg_total < .25:
-        advice.append("har næsten kun AD-skade (fjenden kan nøjes med armor)")
+        flags.append("allAd")
     elif n >= 3 and ad / dmg_total < .25:
-        advice.append("har næsten kun AP-skade (fjenden kan nøjes med magic resist)")
+        flags.append("allAp")
     if engage < .4:
-        advice.append("har lidt engage og crowd control")
+        flags.append("engage")
     if utility < .3:
-        advice.append("har lidt utility og heal/skjold")
+        flags.append("utility")
+    # Teksten bruges af den klassiske brugerflade; den nye skriver selv ud fra "flags".
+    words = {"frontline": "mangler frontline", "allAd": "har næsten kun AD-skade (fjenden kan nøjes med armor)",
+             "allAp": "har næsten kun AP-skade (fjenden kan nøjes med magic resist)",
+             "engage": "har lidt engage og crowd control", "utility": "har lidt utility og heal/skjold"}
+    advice = [words[f] for f in flags]
     if advice:
         text = "Jeres hold " + (", ".join(advice[:-1]) + " og " + advice[-1] if len(advice) > 1 else advice[0]) + "."
     else:
@@ -549,7 +722,7 @@ def team_analysis(classes):
         text += f" (Bygger på {n} af 5 champions.)"
     return {"count": n, "frontline": frontline, "tank": round(tank, 2), "ad": round(ad / dmg_total, 2),
             "ap": round(ap / dmg_total, 2), "engage": round(engage, 2), "utility": round(utility, 2),
-            "advice": text}
+            "damage": round(damage, 2), "flags": flags, "advice": text}
 
 
 def all_ids(st):
@@ -559,6 +732,8 @@ def all_ids(st):
 
 def make_handler(backend):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, *args):
             pass
 
@@ -575,12 +750,15 @@ def make_handler(backend):
 
         def do_GET(self):
             path = self.path.split("?")[0]
+            src = backend.source
             try:
                 if path == "/api/state":
                     return self.json(backend.state)
+                if path == "/api/static":
+                    return self.json(backend.static())
                 m = re.fullmatch(r"/api/champ/(\d+)", path)
                 if m:
-                    return self.json(backend.champ_details_extended(int(m[1])))
+                    return self.json(backend.champ_details(int(m[1])))
                 if path == "/api/dashboard":
                     return self.json(backend.dashboard())
                 if path == "/api/matches":
@@ -591,31 +769,42 @@ def make_handler(backend):
                 if path == "/api/postgame":
                     return self.json(backend.postgame_details())
                 if path == "/api/achievements":
-                    return self.json({"achievements": backend.achievements})
+                    return self.json({"achievements": backend.achievements, "rank": backend.rank()})
                 m = re.fullmatch(r"/img/icon/(\d+)", path)
                 if m:
-                    return self.send(backend.source.icon(int(m[1])), "image/png", cache=True)
-                m = re.fullmatch(r"/img/splash/(\d+)/(\d+)", path)
+                    return self.send(src.icon(int(m[1])), "image/png", cache=True)
+                m = re.fullmatch(r"/img/(splash|full|load|tile)/(\d+)/(\d+)", path)
                 if m:
-                    data = backend.source.splash(int(m[1]), int(m[2]) or None)
-                    return self.send(data, "image/jpeg", cache=True)
+                    return self.send(src.art(m[1], int(m[2]), int(m[3]) or None), "image/jpeg", cache=True)
                 m = re.fullmatch(r"/img/item/(\d+)", path)
                 if m:
-                    return self.send(backend.source.item_icon(m[1]), "image/png", cache=True)
-                # Statiske filer fra web/
+                    return self.send(src.item_icon(m[1]), "image/png", cache=True)
+                m = re.fullmatch(r"/img/profile/(\d+)", path)
+                if m:
+                    return self.send(src.profile_icon(int(m[1])), "image/jpeg", cache=True)
+                # Patch notes ligger ét sted (i den klassiske mappe) og bruges af begge brugerflader.
+                if path == "/shared/patchnotes.js":
+                    path = "/js/patchnotes.js"
+                    web = WEB_DIRS["classic"]
+                else:
+                    web = WEB_DIRS[backend.ui]
+                # Statiske filer fra den valgte brugerflades mappe
                 name = "index.html" if path == "/" else path.lstrip("/")
-                full = os.path.normpath(os.path.join(WEB_DIR, name))
-                if full.startswith(WEB_DIR) and os.path.isfile(full):
+                full = os.path.normpath(os.path.join(web, name))
+                if full.startswith(web) and os.path.isfile(full):
                     with open(full, "rb") as f:
                         ext = os.path.splitext(full)[1]
                         return self.send(f.read(), CONTENT_TYPES.get(ext, "application/octet-stream"),
-                                         cache=ext == ".woff2")
+                                         cache=ext in (".woff2", ".png"))
             except Exception:
                 pass
             self.send(b"not found", "text/plain", code=404)
 
         def do_POST(self):
-            if self.path not in ("/api/settings", "/api/update", "/api/update-check")                     or self.headers.get("X-Token") != backend.token:
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if length else b""
+            if self.path not in ("/api/settings", "/api/update", "/api/update-check") \
+                    or self.headers.get("X-Token") != backend.token:
                 return self.send(b"forbidden", "text/plain", code=403)
             if self.path == "/api/update-check":
                 result = backend.updater.check()
@@ -623,9 +812,8 @@ def make_handler(backend):
             if self.path == "/api/update":
                 backend.updater.start(backend.quit_for_update)
                 return self.json({"update": backend.updater.public()})
-            length = int(self.headers.get("Content-Length", 0))
             try:
-                backend.apply_settings(json.loads(self.rfile.read(length) or b"{}"))
+                backend.apply_settings(json.loads(body or b"{}"))
                 self.json(backend.state)
             except Exception as e:
                 self.send(str(e).encode(), "text/plain", code=400)
@@ -634,10 +822,6 @@ def make_handler(backend):
 
 
 # ---------------------------------------------------------------- kun én app ad gangen
-#
-# En navngivet mutex i Windows: findes den allerede, kører appen, og så hentes det åbne
-# vindue frem i stedet for at åbne et nyt. Efter en opdatering (--after-update) venter den
-# nye version i stedet, til den gamle har sluppet mutexen - så der aldrig er to oppe.
 
 MUTEX_NAME = "Local\\ARAMMasteryApp"
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -646,7 +830,8 @@ _kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 
 
 def single_instance(wait_seconds=0.0):
-    """Returnerer mutex-håndtaget, eller None hvis en anden ARAM Mastery stadig kører."""
+    """Returnerer mutex-håndtaget, eller None hvis en anden ARAM Mastery stadig kører.
+    Efter en opdatering (--after-update) ventes der, til den gamle version har sluppet den."""
     deadline = time.time() + wait_seconds
     while True:
         handle = _kernel32.CreateMutexW(None, False, MUTEX_NAME)
@@ -678,36 +863,54 @@ def focus_running_app():
 
 
 def dark_titlebar(window):
-    """Mørk titellinje på Windows 10/11, så den passer til appen."""
+    """Mørk titellinje på Windows 10/11 i appens egen baggrundsfarve."""
     try:
         hwnd = window.native.Handle.ToInt64()
         on = ctypes.c_int(1)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), 4)
-        color = ctypes.c_int(0x170F0B)   # #0b0f17 som COLORREF (0x00BBGGRR)
+        color = ctypes.c_int(0x100805)   # #050810 som COLORREF (0x00BBGGRR)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(color), 4)
+        text = ctypes.c_int(0x6EAAC8)    # guld titel-tekst (#c8aa6e)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 36, ctypes.byref(text), 4)
     except Exception:
         pass
 
 
+def arg_after(flag):
+    if flag in sys.argv:
+        i = sys.argv.index(flag)
+        if i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+    return None
+
+
 def main():
     demo = "--demo" in sys.argv
-    if not demo:   # demo-tilstand må gerne køre ved siden af (til udvikling)
-        mutex = single_instance(wait_seconds=60 if "--after-update" in sys.argv else 0)
-        if mutex is None:
+    serve = arg_after("--serve")
+    if not demo and not serve:   # demo-tilstand må gerne køre ved siden af (til udvikling)
+        if single_instance(wait_seconds=60 if "--after-update" in sys.argv else 0) is None:
             focus_running_app()
             return
     source = core.DemoSource() if demo else core.LiveSource()
     backend = Backend(source)
+    if serve:
+        # Kun serveren: åbn adressen i en browser. Fast token, så siden kan genindlæses.
+        backend.token = "dev"
+        server = ThreadingHTTPServer(("127.0.0.1", int(serve)), make_handler(backend))
+        print(f"http://127.0.0.1:{serve}/?t=dev", flush=True)
+        server.serve_forever()
+        return
+    import webview
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(backend))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_address[1]}/?t={backend.token}"
-    window = webview.create_window(f"ARAM Mastery {core.VERSION}", url, width=620, height=860,
-                                   min_size=(440, 560), background_color="#0b0f17",
-                                   on_top=backend.settings.get("ontop", True))
+    backend.url = f"http://127.0.0.1:{server.server_address[1]}/?t={backend.token}"
+    width, height = backend.window_size()
+    window = webview.create_window(f"ARAM Mastery {core.VERSION}", backend.url, width=width, height=height,
+                                   min_size=MIN_SIZE, background_color="#050810", on_top=backend.on_top())
     backend.window = window
     window.events.shown += lambda: dark_titlebar(window)
+    window.events.closing += backend.remember_size
     webview.start(private_mode=False, storage_path=os.path.join(core.DATA_DIR, "webview"))
-
 
 if __name__ == "__main__":
     main()

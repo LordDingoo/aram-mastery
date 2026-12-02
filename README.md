@@ -116,3 +116,15 @@ ARAM Mastery er ikke godkendt af Riot Games og afspejler ikke synspunkterne elle
 Mastery-emblemet i ikonet og champion-billederne tilhører Riot Games. Appen er gratis og må ikke sælges.
 
 Skrifttypen Cinzel er udgivet under SIL Open Font License (se `web/fonts/OFL-cinzel.txt`).
+
+## To brugerflader (fra 3.0.0)
+
+Appen har to brugerflader, som man skifter imellem under Indstillinger → Brugerflade:
+
+- **Ny** (`web2/`, standard): bredt vindue, Indsigt-siden, VIP/MVP, skin-galleri, søgning med Ctrl+K.
+- **Klassisk** (`web/`): det smalle vindue, appen altid har haft.
+
+Begge får data fra den samme backend (`core.py`, `stats.py`, `insights.py`) og bruger de samme
+gemte data. Patch notes skrives ét sted (`web/js/patchnotes.js`) og vises i begge.
+`python aram_mastery.py --demo --ui classic` eller `--ui new` vælger brugerflade for én kørsel.
+Appen virker også uden League-klienten: den viser det gemte, og billeder hentes fra CommunityDragon.
