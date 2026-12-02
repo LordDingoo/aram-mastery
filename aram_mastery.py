@@ -5,7 +5,7 @@ statistik og match history pr. champion, og kan lave tilfældige builds.
 
 Appen har to brugerflader, som man skifter imellem under Indstillinger:
   web/   den klassiske (smalt vindue)
-  web2/  den nye (bredt vindue, Indsigt, VIP/MVP, virker uden League)
+  web2/  den nye (bredt vindue, Indsigt, MVP/SVP, virker uden League)
 Begge er HTML/CSS/JS i et pywebview-vindue og får data og billeder fra den samme lille
 lokale server (kun 127.0.0.1) via core.py.
 
@@ -122,7 +122,7 @@ class Backend:
         return sorted(games, key=lambda m: -m["time"])
 
     def awards(self):
-        """{gameId: VIP/MVP-udregning} for de kampe, hvis detaljer er hentet. Regnes kun ud
+        """{gameId: MVP/SVP-udregning} for de kampe, hvis detaljer er hentet. Regnes kun ud
         igen, når kampene eller detaljerne har ændret sig."""
         src = self.source
         key = (getattr(src, "matches_rev", 0), getattr(src, "details_rev", 0), getattr(src, "puuid", None))
@@ -186,7 +186,7 @@ class Backend:
         out["insights"] = insights.insights(games, item_names=self.item_names())
         out["table"] = stats.champ_table(games)
         by_id = {m["id"]: m for m in games}
-        for r in out["recent"]:                       # seneste kampe: VIP/MVP og score med
+        for r in out["recent"]:                       # seneste kampe: MVP/SVP og score med
             m = by_id.get(r["id"], {})
             r.update({k: m[k] for k in ("award", "score", "rank", "penta", "quadra", "triple") if k in m})
         out["awards"] = insights.award_stats(games)

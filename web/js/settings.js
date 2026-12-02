@@ -34,7 +34,7 @@ function renderSettings(fresh) {
     </section>
     <section class="glass set-card">
       <h3>Brugerflade</h3>
-      <div class="set-row"><span>Den nye eller den klassiske<br><span class="muted small">Den nye har bredt vindue, Indsigt og VIP/MVP. Alle dine data er de samme.</span></span>
+      <div class="set-row"><span>Den nye eller den klassiske<br><span class="muted small">Den nye har bredt vindue, Indsigt og MVP/SVP. Alle dine data er de samme.</span></span>
         ${seg("st-ui", [["Ny", "new"], ["Klassisk", "classic"]], "classic")}</div>
     </section>
     <section class="glass set-card">

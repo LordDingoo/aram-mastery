@@ -742,17 +742,24 @@
 .carry-chip { flex: 1 1 250px; flex-wrap: wrap; height: 44px; row-gap: 30px; align-content: flex-start; }
 .carry-chip > span { flex: 0 1 auto; }
 
-/* ---------------------------------------------------------------- VIP og MVP */
+/* Placering 1-10 blandt alle spillere i kampen */
+.pl-place { flex: none; width: 34px; height: 22px; display: grid; place-items: center; border-radius: 7px; background: rgba(255, 255, 255, .07); color: var(--muted); font: 800 11px/1 var(--font); }
+.pl-place.p1 { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: #1b1306; box-shadow: 0 0 12px rgba(220, 187, 114, .5); }
+.pl-place.p2 { background: linear-gradient(180deg, #eef2f8, #a9b4c6); color: #10151f; }
+.pl-place.p3 { background: linear-gradient(180deg, #e0a878, #a86a3c); color: #1c0f05; }
+.pl.placed { gap: 9px; }
+
+/* ---------------------------------------------------------------- MVP og SVP */
 
 .award { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px 0 5px; margin-left: 8px; border-radius: 6px; font: 800 10px/1 var(--font); letter-spacing: .1em; vertical-align: middle; text-shadow: none; -webkit-text-fill-color: currentColor; }
 .award svg { width: 12px; height: 12px; fill: currentColor; }
-.award.vip { background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-mid)); color: #1b1306; box-shadow: 0 0 14px rgba(220, 187, 114, .55); }
-.award.mvp { background: linear-gradient(180deg, #a9d0ff, var(--blue) 55%, #2f74d6); color: #04122b; box-shadow: 0 0 14px rgba(90, 162, 255, .55); }
+.award.mvp { background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-mid)); color: #1b1306; box-shadow: 0 0 14px rgba(220, 187, 114, .55); }
+.award.svp { background: linear-gradient(180deg, #a9d0ff, var(--blue) 55%, #2f74d6); color: #04122b; box-shadow: 0 0 14px rgba(90, 162, 255, .55); }
 .award.big { height: 30px; padding: 0 13px 0 10px; margin-left: 0; border-radius: 15px; font-size: 12.5px; }
 .award.big svg { width: 16px; height: 16px; }
 .chip .award { margin-left: 0; }
 .chip .award + b { margin-right: 4px; }
-.vipc { color: var(--gold-hi); } .mvpc { color: var(--blue); }
+.mvpc { color: var(--gold-hi); } .svpc { color: var(--blue); }
 .mr-res { display: flex; align-items: center; }
 .mr-score { display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, .09); color: var(--ink) !important; font-size: 10.5px !important; font-weight: 800; }
 .pl-line > b .award { margin-left: 2px; }
@@ -760,10 +767,10 @@
 .aw-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .aw-big { --c: var(--gold); display: grid; justify-items: center; gap: 3px; padding: 16px 8px 14px; border-radius: 15px; text-align: center; color: var(--c);
   background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--c) 22%, transparent), rgba(0, 0, 0, .3) 70%); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
-.aw-big.mvp { --c: var(--blue); }
+.aw-big.svp { --c: var(--blue); }
 .aw-big svg { width: 26px; height: 26px; fill: currentColor; filter: drop-shadow(0 0 10px currentColor); }
 .aw-big .num { font-size: 44px; color: inherit; text-shadow: 0 0 26px color-mix(in srgb, var(--c) 60%, transparent); }
-.aw-big.vip .num { color: var(--gold-hi); }
+.aw-big.mvp .num { color: var(--gold-hi); }
 .aw-big span { font: 800 12px/1 var(--font); letter-spacing: .3em; padding-left: .3em; }
 .aw-big small { color: var(--muted); margin-top: 4px; }
 .click-row { cursor: pointer; } .click-row:hover b { color: var(--gold-hi); }
@@ -813,3 +820,7 @@
 .cs-side .mastery-prio .card-h .hint { display: none; }
 .pg-emblem .ring .track { stroke: rgba(220, 187, 114, .16); }
 .pg-track { height: 9px; }
+.pl.placed .items img, .pl.placed .items i { width: 21px; height: 21px; border-radius: 5px; }
+.pl.placed .items { gap: 2px; }
+.pl.carry .pl-champ { flex: none; }
+.pl.carry .award { letter-spacing: .04em; padding: 0 6px 0 4px; }

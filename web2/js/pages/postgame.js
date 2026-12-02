@@ -144,7 +144,7 @@ function drawPostgame(pg, d, animate) {
         <div class="mh-left"><div class="av" data-champ="${cid}"><img src="${icon(cid)}" alt=""></div>
           <div><h1 class="${m ? (m.win ? "res-win" : "res-loss") : ""}">${m ? (m.win ? T("Sejr", "Victory") : T("Tab", "Defeat")) : T("Kampen er slut", "The game is over")}</h1>
             <div class="mh-sub">${esc(name)}${m ? ` · ${esc(modeName(m.mode))} · ${dur(m.dur)}` : ""}</div>
-            ${d && d.full && d.full.me ? `<div class="chips" style="margin-top:8px">${awardTag(d.full.me.award, "big")}<span class="chip">Score <b>${dec(d.full.me.score, 1)}</b> · ${T(`nr. ${d.full.me.rank} på holdet`, `#${d.full.me.rank} on the team`)}</span></div>` : ""}</div></div>
+            ${d && d.full && d.full.me ? `<div class="chips" style="margin-top:8px">${awardTag(d.full.me.award, "big")}<span class="chip">Score <b>${dec(d.full.me.score, 1)}</b> · ${T(`nr. ${d.full.me.rank} på holdet`, `#${d.full.me.rank} on the team`)}${d.full.me.place ? ` · ${T(`nr. ${d.full.me.place} af ${d.full.me.players}`, `#${d.full.me.place} of ${d.full.me.players}`)}` : ""}</span></div>` : ""}</div></div>
         ${m ? `<div class="pg-line"><div class="hs"><span class="kicker">KDA</span><b class="num">${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b></div>
           <div class="hs"><span class="kicker">${T("Skade", "Damage")}</span><b class="num">${fmt(m.dmg)}</b></div>
           <div class="hs"><span class="kicker">Build · lvl ${m.lvl || "–"}</span>${itemsHTML(m.items || [])}</div></div>` : ""}

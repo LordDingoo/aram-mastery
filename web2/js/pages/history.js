@@ -26,7 +26,7 @@ function drawHistory(rows, first) {
   paint(`
     <div class="controls rv">
       <label class="field grow">${svg("search")}<input id="hq" placeholder="${T("Søg champion", "Search champion")}" value="${esc(hui.q)}" spellcheck="false"></label>
-      ${seg("hres", [[T("Alle", "All"), "all"], [T("Sejre", "Wins"), "win"], [T("Tab", "Losses"), "loss"], ["VIP / MVP", "award"]], hui.result)}
+      ${seg("hres", [[T("Alle", "All"), "all"], [T("Sejre", "Wins"), "win"], [T("Tab", "Losses"), "loss"], ["MVP / SVP", "award"]], hui.result)}
       ${modes.length > 1 ? seg("hmode", [[T("Alle tilstande", "All modes"), "all"], ...modes.map(m => [modeName(m), m])], hui.mode) : ""}
     </div>
     <section class="card rv hist-sum" id="hsum"></section>
@@ -59,7 +59,7 @@ function drawHistoryList(animate) {
     <div class="hs"><span class="kicker">Winrate</span><b class="num ${wins / n >= .5 ? "good" : "bad"}">${pct(wins / n)}</b></div>
     <div class="hs"><span class="kicker">KDA</span><b class="num gold">${dec((sum("k") + sum("a")) / Math.max(sum("d"), 1), 2)}</b></div>
     <div class="hs"><span class="kicker">${T("Gns. skade", "Avg. damage")}</span><b class="num">${fmt(sum("dmg") / n)}</b></div>
-    ${rows.some(m => m.score != null) ? `<div class="hs"><span class="kicker">VIP · MVP</span><b class="num"><span class="vipc">${rows.filter(m => m.award === "vip").length}</span><i>·</i><span class="mvpc">${rows.filter(m => m.award === "mvp").length}</span></b></div>` : ""}
+    ${rows.some(m => m.score != null) ? `<div class="hs"><span class="kicker">MVP · SVP</span><b class="num"><span class="mvpc">${rows.filter(m => m.award === "mvp").length}</span><i>·</i><span class="svpc">${rows.filter(m => m.award === "svp").length}</span></b></div>` : ""}
     <div class="hs wide"><div class="wl-bar"><i style="width:${(wins / n * 100).toFixed(1)}%"></i></div></div>`
     : `<p class="muted">${T("Ingen kampe matcher", "No games match")}</p>`;
   // Grupper pr. dag
@@ -124,8 +124,8 @@ function teamsHTML(players, { items = true } = {}) {
     const k = list.reduce((a, p) => a + p.k, 0), d = list.reduce((a, p) => a + p.d, 0), as = list.reduce((a, p) => a + p.a, 0);
     return `<div class="team ${mine ? "mine" : "enemy"} ${won ? "won" : "lost"}">
       <div class="team-head"><b>${mine ? T("Dit hold", "Your team") : T("Modstandere", "Opponents")}</b><span class="tag ${won ? "win" : "loss"}">${won ? T("Sejr", "Victory") : T("Tab", "Defeat")}</span><span class="muted">${k} / ${d} / ${as}</span></div>
-      ${list.map(p => `<div class="pl spot${p.me ? " me" : ""}${p === carry ? " carry" : ""}" data-champ="${p.champ}" data-tip="${esc(p.name)}${p.tag ? "#" + esc(p.tag) : ""}\n${fmt(p.dmg)} ${T("skade", "damage")} · ${fmt(p.taken)} ${T("taget", "taken")}\n${fmt(p.heal)} heal · ${fmt(p.gold)} ${T("guld", "gold")}">
-        <div class="av"><img src="${icon(p.champ)}" alt="" loading="lazy"></div>
+      ${list.map(p => `<div class="pl spot${p.me ? " me" : ""}${p === carry ? " carry" : ""}${p.place ? " placed" : ""}" data-champ="${p.champ}" data-tip="${esc(p.name)}${p.tag ? "#" + esc(p.tag) : ""}\n${fmt(p.dmg)} ${T("skade", "damage")} · ${fmt(p.taken)} ${T("taget", "taken")}\n${fmt(p.heal)} heal · ${fmt(p.gold)} ${T("guld", "gold")}">
+        ${placeTag(p)}<div class="av"><img src="${icon(p.champ)}" alt="" loading="lazy"></div>
         <div class="pl-body">
           <div class="pl-line"><b><span class="pl-champ">${esc(champName(p.champ))}</span>${p === carry ? (p.award ? `<span class="award ${p.award}" data-tip="${awardTip(p.award)}">${AWARD_ICON[p.award]}${p.award.toUpperCase()} · CARRY</span>` : `<span class="carry-tag">${CROWN}Carry</span>`)
             : awardTag(p.award)}${!p.award && p !== carry && (p[key] || 0) === max ? CROWN : ""}</b><span class="pl-name">${esc(p.name || "")}</span><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
@@ -197,7 +197,7 @@ function drawMatch(id, md) {
         <div class="mh-left"><div class="av" data-champ="${cid}"><img src="${icon(cid)}" alt=""></div>
           <div><h1 class="${base.win ? "res-win" : "res-loss"}">${base.win ? T("Sejr", "Victory") : T("Tab", "Defeat")}</h1>
             <div class="mh-sub">${esc(champName(cid))}${m && m.skinName && m.skinName !== champName(cid) ? ` · ${esc(m.skinName)}` : ""} · ${esc(modeName(base.mode))} · ${dateText(base.time)} · ${dur(durS)}</div>
-            <div class="chips" style="margin-top:10px">${full && full.me ? `${awardTag(full.me.award, "big")}<span class="chip">Score <b>${dec(full.me.score, 1)}</b> · ${T(`nr. ${full.me.rank} på holdet`, `#${full.me.rank} on the team`)}</span>` : ""}${multiTag(base)}${kp != null ? `<span class="chip">${T("Med i", "Part of")} <b>${pct(Math.min(kp, 1))}</b> ${T("af holdets kills", "of the team's kills")}</span>` : ""}
+            <div class="chips" style="margin-top:10px">${full && full.me ? `${awardTag(full.me.award, "big")}<span class="chip">Score <b>${dec(full.me.score, 1)}</b> · ${T(`nr. ${full.me.rank} på holdet`, `#${full.me.rank} on the team`)}${full.me.place ? ` · ${T(`nr. ${full.me.place} af ${full.me.players}`, `#${full.me.place} of ${full.me.players}`)}` : ""}</span>` : ""}${multiTag(base)}${kp != null ? `<span class="chip">${T("Med i", "Part of")} <b>${pct(Math.min(kp, 1))}</b> ${T("af holdets kills", "of the team's kills")}</span>` : ""}
               ${dmgShare != null ? `<span class="chip"><b>${pct(dmgShare)}</b> ${T("af holdets skade", "of the team's damage")}</span>` : ""}</div></div></div>
         ${grade ? `<div class="mh-grade" data-tip="${esc(T(`Appens karakter: dine tal i kampen mod dit snit i ${games(md.average.games)} med ${champName(cid)}.`, `The app's grade: your numbers in this game vs. your average in ${games(md.average.games)} with ${champName(cid)}.`))}">${ringHTML(Math.min(1, grade.score / 1.6), 92, 6, "", `<b class="grade-l">${grade.letter}</b>`)}</div>` : ""}
       </div>

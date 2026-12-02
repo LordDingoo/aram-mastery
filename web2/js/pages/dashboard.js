@@ -172,7 +172,7 @@ function dashHero(d, me, rank, ins) {
             ${rank ? `<span class="chip rank-chip" data-go="achievements"><i class="rank-gem r${rank.index}"></i>${esc(T(rank.name, rank.nameEn))}</span>` : ""}
             ${st && st.type === "win" && st.length >= 2 ? `<span class="chip hot">🔥 ${streakText(st)}</span>` : ""}
             ${ins && ins.today.games ? `<span class="chip">${T("I dag", "Today")}: <b>${ins.today.wins}–${ins.today.games - ins.today.wins}</b></span>` : ""}
-            ${d.awards && d.awards.games ? `<span class="chip" data-go="insights">${awardTag("vip")}<b>${d.awards.vip}</b>${awardTag("mvp")}<b>${d.awards.mvp}</b></span>` : ""}
+            ${d.awards && d.awards.games ? `<span class="chip" data-go="insights">${awardTag("mvp")}<b>${d.awards.mvp}</b>${awardTag("svp")}<b>${d.awards.svp}</b></span>` : ""}
             ${d.firstGame ? `<span class="chip">${T("Gemt siden", "Saved since")} ${shortDate(d.firstGame)}</span>` : ""}
           </div>
         </div>

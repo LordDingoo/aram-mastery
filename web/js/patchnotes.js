@@ -4,12 +4,21 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.0.1", date: "2026-12-02",
+    da: ["MVP, SVP og placering 1-10", [
+      "Titlerne har fået nye navne, så de passer med andre apps: MVP (guld) er den bedste spiller på det vindende hold, og SVP (blå) er den bedste på det tabende. Før hed de VIP og MVP. Udregningen er den samme.",
+      "Scoreboardet i kampvisningen og efter kampen viser nu hver spillers placering blandt alle 10, med guld, sølv og bronze til de tre bedste.",
+      "Kampvisningen roder ikke længere i et smalt vindue: K/D/A dækkes ikke af items, og karakter-ringen bliver i banneret."]],
+    en: ["MVP, SVP and places 1-10", [
+      "The titles have new names to match other apps: MVP (gold) is the best player on the winning team, and SVP (blue) is the best on the losing team. They used to be called VIP and MVP. The calculation is the same.",
+      "The scoreboard in the match view and after the game now shows every player's place among all 10, with gold, silver and bronze for the top three.",
+      "The match view no longer gets messy in a narrow window: K/D/A is not covered by items, and the grade ring stays in the banner."]] },
   { v: "3.0.0", date: "2026-12-02",
     da: ["Ny brugerflade", [
       "Appen har fået en helt ny brugerflade med bredt vindue, levende baggrund og champions som kort med dit mest brugte skin. Den er valgt som standard.",
       "Kan du bedre lide den gamle? Skift mellem \"Ny\" og \"Klassisk\" under Indstillinger → Brugerflade. Alle dine data er de samme i begge.",
       "Ny side, Indsigt: din spillestil som radar med en titel, kalender, hvornår på døgnet du vinder, mest købte items, multikills og dem du spiller med.",
-      "VIP og MVP: appen henter alle 10 spilleres tal for dine gemte kampe og regner ud, hvem der var bedst på det vindende hold (VIP) og det tabende (MVP). Vises i kamp-historikken, kampvisningen, efter kampen og på Indsigt.",
+      "MVP og SVP: appen henter alle 10 spilleres tal for dine gemte kampe og regner ud, hvem der var bedst på det vindende hold (MVP) og det tabende (SVP). Vises i kamp-historikken, kampvisningen, efter kampen og på Indsigt.",
       "Efter kampen viser tydeligt, hvem der bar dit hold.",
       "Champion-siden har fået et skin-galleri (hvilke du ejer, og hvor meget du har spillet med hvert), spillestil mod dit eget snit og Riots profil.",
       "Appen virker nu også, når League er lukket: den viser dine gemte kampe, statistik, achievements og sidst kendte mastery.",
@@ -19,7 +28,7 @@ const PATCH_NOTES = [
       "The app has a completely new interface with a wide window, a living background and champions as cards with your most used skin. It is selected by default.",
       "Prefer the old one? Switch between \"New\" and \"Classic\" under Settings → Interface. All your data is the same in both.",
       "New page, Insights: your playstyle as a radar with a title, a calendar, what time of day you win, most bought items, multikills and the people you play with.",
-      "VIP and MVP: the app fetches all 10 players' numbers for your saved games and works out who was best on the winning team (VIP) and the losing team (MVP). Shown in the match history, the match view, after the game and on Insights.",
+      "MVP and SVP: the app fetches all 10 players' numbers for your saved games and works out who was best on the winning team (MVP) and the losing team (SVP). Shown in the match history, the match view, after the game and on Insights.",
       "The after-game screen clearly shows who carried your team.",
       "The champion page has a skin gallery (which ones you own and how much you have played with each), playstyle vs your own average and Riot's profile.",
       "The app now also works when League is closed: it shows your saved games, stats, achievements and last known mastery.",

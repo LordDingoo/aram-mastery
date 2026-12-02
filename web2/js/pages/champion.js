@@ -164,7 +164,7 @@ function drawChampTab(id, animate) {
     [T("Gns. KDA", "Avg. KDA"), dec(s.kda, 2), `${dec(s.avgK)} / ${dec(s.avgD)} / ${dec(s.avgA)}`, "gold", deltaTag(s.kda, o.kda)],
     [T("Gns. skade", "Avg. damage"), fmt(s.avgDmg), T("til champions", "to champions"), "", deltaTag(s.avgDmg, o.avgDmg)],
     d.awards && d.awards.games
-      ? ["VIP / MVP", `<span class="vipc">${d.awards.vip}</span><i>/</i><span class="mvpc">${d.awards.mvp}</span>`, T(`score ${dec(d.awards.avgScore, 1)} · nr. ${dec(d.awards.avgRank, 1)} på holdet i snit`, `score ${dec(d.awards.avgScore, 1)} · #${dec(d.awards.avgRank, 1)} on the team on average`), "", ""]
+      ? ["MVP / SVP", `<span class="mvpc">${d.awards.mvp}</span><i>/</i><span class="svpc">${d.awards.svp}</span>`, T(`score ${dec(d.awards.avgScore, 1)} · nr. ${dec(d.awards.avgRank, 1)} på holdet i snit`, `score ${dec(d.awards.avgScore, 1)} · #${dec(d.awards.avgRank, 1)} on the team on average`), "", ""]
       : [T("Gns. varighed", "Avg. duration"), dur(s.avgDur), `${longDur(s.totalDur)} ${T("i alt", "in total")}`, "", ""],
     ["Penta / quadra", `${s.pentas} / ${s.quadras}`, `${s.triples} triple kills`, "", ""],
   ];

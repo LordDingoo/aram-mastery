@@ -73,13 +73,17 @@ function itemsHTML(items, n = 7) {
   return `<div class="items">${list.map(id => id ? `<img src="${itemImg(id)}" alt="" loading="lazy" onerror="this.outerHTML='<i></i>'">` : "<i></i>").join("")}</div>`;
 }
 
-// VIP (bedste på det vindende hold, guld) og MVP (bedste på det tabende hold, blå)
+// Placering blandt alle spillere i kampen: "1." / "1st"
+const ordinal = n => (LANG === "en" ? `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}` : `${n}.`);
+const placeTag = p => (p.place ? `<span class="pl-place${p.place <= 3 ? ` p${p.place}` : ""}" data-tip="${T(`Nr. ${p.place} af alle i kampen · score ${dec(p.score, 1)}`, `#${p.place} of everyone in the game · score ${dec(p.score, 1)}`)}">${ordinal(p.place)}</span>` : "");
+
+// MVP (bedste på det vindende hold, guld) og SVP (bedste på det tabende hold, blå)
 const AWARD_ICON = {
-  vip: '<svg viewBox="0 0 24 20"><path d="M2 6.5 7 11l5-8 5 8 5-4.5-2 10H4z"/></svg>',
-  mvp: '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.500L12 17.400 6.100 20.500l1.200-6.500L2.500 9.400l6.600-.9z"/></svg>',
+  mvp: '<svg viewBox="0 0 24 20"><path d="M2 6.5 7 11l5-8 5 8 5-4.5-2 10H4z"/></svg>',
+  svp: '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.500L12 17.400 6.100 20.500l1.200-6.500L2.500 9.400l6.600-.9z"/></svg>',
 };
-const awardTip = a => (a === "vip" ? T("VIP: bedste spiller på det vindende hold", "VIP: best player on the winning team")
-  : T("MVP: bedste spiller på det tabende hold", "MVP: best player on the losing team"));
+const awardTip = a => (a === "mvp" ? T("MVP: bedste spiller på det vindende hold", "MVP: best player on the winning team")
+  : T("SVP: bedste spiller på det tabende hold", "SVP: best player on the losing team"));
 const awardTag = (a, cls = "") => (a ? `<span class="award ${a} ${cls}" data-tip="${awardTip(a)}">${AWARD_ICON[a]}${a.toUpperCase()}</span>` : "");
 
 function multiTag(m) {
@@ -99,7 +103,7 @@ function matchRow(m, i = 0, { date = true } = {}) {
     <div class="mr-who"><div class="av"><img src="${icon(m.champ)}" alt="" loading="lazy"></div>
       <div><div class="mr-res">${m.win ? T("Sejr", "Victory") : T("Tab", "Defeat")}${awardTag(m.award)}</div>
       <div class="mr-meta">${esc(champName(m.champ))}</div><div class="mr-meta faint">${date ? dateText(m.time) : timeText(m.time)}</div></div></div>
-    <div class="mr-kda"><b>${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b><span class="${ratio >= 4 ? "gold" : ""}">KDA ${dec(ratio, 2)}</span>${m.score != null ? `<span class="mr-score" data-tip="${T(`Score ${dec(m.score, 1)} · nr. ${m.rank} på holdet`, `Score ${dec(m.score, 1)} · #${m.rank} on the team`)}">${dec(m.score, 1)}</span>` : ""}</div>
+    <div class="mr-kda"><b>${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b><span class="${ratio >= 4 ? "gold" : ""}">KDA ${dec(ratio, 2)}</span>${m.score != null ? `<span class="mr-score" data-tip="${T(`Score ${dec(m.score, 1)} · nr. ${m.rank} på holdet${m.place ? ` · nr. ${m.place} af ${m.players}` : ""}`, `Score ${dec(m.score, 1)} · #${m.rank} on the team${m.place ? ` · #${m.place} of ${m.players}` : ""}`)}">${dec(m.score, 1)}</span>` : ""}</div>
     <div class="mr-tags">${tags}</div>
     ${itemsHTML(m.items)}
     <div class="mr-dmg"><b>${fmt(m.dmg)}</b><span>${T("skade", "damage")}${m.dur ? ` · ${dur(m.dur)}` : ""}</span></div>

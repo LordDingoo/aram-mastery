@@ -97,28 +97,28 @@ function rerollHTML(d) {
   </section>`;
 }
 
-// VIP og MVP: hvor tit du er bedst på holdet, din plads på holdet, din andel af holdets
+// MVP og SVP: hvor tit du er bedst på holdet, din plads på holdet, din andel af holdets
 // arbejde og din score kamp for kamp.
 function awardsHTML(d) {
   const a = d.awards;
   if (!a || !a.games) {
-    return d.detailsPending ? `<div class="sec rv">VIP ${T("og", "and")} MVP</div><section class="card rv"><p class="muted">${T(`Henter alle spilleres tal fra ${games(d.detailsPending)} – så kan appen regne ud, hvem der var bedst.`, `Fetching all players' numbers from ${games(d.detailsPending)} – then the app can work out who was best.`)}</p></section>` : "";
+    return d.detailsPending ? `<div class="sec rv">MVP ${T("og", "and")} SVP</div><section class="card rv"><p class="muted">${T(`Henter alle spilleres tal fra ${games(d.detailsPending)} – så kan appen regne ud, hvem der var bedst.`, `Fetching all players' numbers from ${games(d.detailsPending)} – then the app can work out who was best.`)}</p></section>` : "";
   }
   const maxRank = Math.max(...a.ranks, 1);
   const shares = [[T("Med i holdets kills", "Part of the team's kills"), a.avgKp, null], [T("Andel af holdets skade", "Share of the team's damage"), a.avgDmgShare, .2],
     [T("Andel af holdets guld", "Share of the team's gold"), a.avgGoldShare, .2], [T("Andel af skade taget", "Share of damage taken"), a.avgTakenShare, .2]];
   const note = a.games < a.total ? T(`Bygger på ${a.games} af ${a.total} kampe${d.detailsPending ? " – resten hentes i baggrunden" : ""}.`, `Built on ${a.games} of ${a.total} games${d.detailsPending ? " – the rest are being fetched" : ""}.`) : "";
-  return `<div class="sec rv">VIP ${T("og", "and")} MVP<small>${note}</small></div>
+  return `<div class="sec rv">MVP ${T("og", "and")} SVP<small>${note}</small></div>
     <div class="grid12">
       <section class="card s4 rv aw-card">
         <div class="aw-two">
-          <div class="aw-big vip" data-tip="${awardTip("vip")}">${AWARD_ICON.vip}<b class="num" data-count="${a.vip}">${a.vip}</b><span>VIP</span>
-            <small>${a.vipRate == null ? "" : T(`i ${pct(a.vipRate)} af dine sejre`, `in ${pct(a.vipRate)} of your wins`)}</small></div>
           <div class="aw-big mvp" data-tip="${awardTip("mvp")}">${AWARD_ICON.mvp}<b class="num" data-count="${a.mvp}">${a.mvp}</b><span>MVP</span>
-            <small>${a.mvpRate == null ? "" : T(`i ${pct(a.mvpRate)} af dine tab`, `in ${pct(a.mvpRate)} of your losses`)}</small></div>
+            <small>${a.mvpRate == null ? "" : T(`i ${pct(a.mvpRate)} af dine sejre`, `in ${pct(a.mvpRate)} of your wins`)}</small></div>
+          <div class="aw-big svp" data-tip="${awardTip("svp")}">${AWARD_ICON.svp}<b class="num" data-count="${a.svp}">${a.svp}</b><span>SVP</span>
+            <small>${a.svpRate == null ? "" : T(`i ${pct(a.svpRate)} af dine tab`, `in ${pct(a.svpRate)} of your losses`)}</small></div>
         </div>
         <div class="totals one">
-          <div><span>${T("Bedst på dit hold", "Best on your team")}</span><b>${pct((a.vip + a.mvp) / a.games)} ${T("af kampene", "of the games")}</b></div>
+          <div><span>${T("Bedst på dit hold", "Best on your team")}</span><b>${pct((a.mvp + a.svp) / a.games)} ${T("af kampene", "of the games")}</b></div>
           <div><span>${T("Flest kampe i træk med en titel", "Most games in a row with a title")}</span><b>${a.streak}</b></div>
           <div class="click-row" data-match="${a.best.id}"><span>${T("Bedste kamp", "Best game")}</span><b>${esc(champName(a.best.champ))} · ${dec(a.best.score, 1)}</b></div>
         </div>
@@ -150,7 +150,7 @@ function awardsHTML(d) {
       <section class="card s4 rv">
         <div class="card-h"><h3>${T("Flest titler med", "Most titles with")}</h3></div>
         <div class="aw-champs">${a.champs.map(c => `<div class="aw-champ" data-champ="${c.champ}"><div class="av"><img src="${icon(c.champ)}" alt=""></div><b>${esc(champName(c.champ))}</b>
-          ${c.vip ? `${awardTag("vip")}<em>${c.vip}</em>` : ""}${c.mvp ? `${awardTag("mvp")}<em>${c.mvp}</em>` : ""}</div>`).join("") || `<p class="muted">${T("Ingen titler endnu.", "No titles yet.")}</p>`}</div>
+          ${c.mvp ? `${awardTag("mvp")}<em>${c.mvp}</em>` : ""}${c.svp ? `${awardTag("svp")}<em>${c.svp}</em>` : ""}</div>`).join("") || `<p class="muted">${T("Ingen titler endnu.", "No titles yet.")}</p>`}</div>
       </section>
     </div>`;
 }

@@ -121,7 +121,7 @@ Skrifttypen Cinzel er udgivet under SIL Open Font License (se `web/fonts/OFL-cin
 
 Appen har to brugerflader, som man skifter imellem under Indstillinger → Brugerflade:
 
-- **Ny** (`web2/`, standard): bredt vindue, Indsigt-siden, VIP/MVP, skin-galleri, søgning med Ctrl+K.
+- **Ny** (`web2/`, standard): bredt vindue, Indsigt-siden, MVP/SVP, skin-galleri, søgning med Ctrl+K.
 - **Klassisk** (`web/`): det smalle vindue, appen altid har haft.
 
 Begge får data fra den samme backend (`core.py`, `stats.py`, `insights.py`) og bruger de samme

@@ -1,4 +1,4 @@
-"""ARAM Mastery - indsigter, VIP/MVP og engelske tekster til den nye brugerflade.
+"""ARAM Mastery - indsigter, MVP/SVP og engelske tekster til den nye brugerflade.
 
 Alt her regnes ud fra de samme gemte kampe som
 stats.py: spillestil (radar), form over tid, kalender, tidspunkter på døgnet, items og
@@ -198,13 +198,13 @@ def skin_table(games):
     return out
 
 
-# ---------------------------------------------------------------- VIP og MVP
+# ---------------------------------------------------------------- MVP og SVP
 #
 # Hver spiller i en kamp får en score ud fra sin andel af holdets arbejde: skade, deltagelse
 # i kills, skade taget, heal og guld - minus andel af holdets dødsfald, plus lidt for KDA.
 # En spiller, der laver præcis en femtedel af alt, lander omkring 7,5.
-#   VIP = højeste score på det vindende hold (guld)
-#   MVP = højeste score på det tabende hold (blå)
+#   MVP = højeste score på det vindende hold (guld)
+#   SVP = højeste score på det tabende hold (blå)
 # Kræver kampens detaljer (alle 10 spillere), som appen henter i baggrunden.
 
 def player_scores(players):
@@ -232,7 +232,7 @@ def player_scores(players):
 
 
 def award(detail):
-    """VIP/MVP og ens egne tal for én kamp. None hvis kampen ikke har begge hold med."""
+    """MVP/SVP og ens egne tal for én kamp. None hvis kampen ikke har begge hold med."""
     players = (detail or {}).get("players") or []
     me_i = next((i for i, p in enumerate(players) if p.get("me")), None)
     if me_i is None or len({p["team"] for p in players}) < 2:
@@ -240,7 +240,7 @@ def award(detail):
     scores = player_scores(players)
     best = {}
     for i, p in enumerate(players):
-        side = "vip" if p.get("win") else "mvp"
+        side = "mvp" if p.get("win") else "svp"
         if side not in best or scores[i] > scores[best[side]]:
             best[side] = i
     me = players[me_i]
@@ -250,7 +250,10 @@ def award(detail):
         return sum(players[i].get(key, 0) or 0 for i in mates)
 
     rank = 1 + sum(1 for i in mates if scores[i] > scores[me_i])
-    mine = {"score": scores[me_i], "rank": rank, "of": len(mates),
+    # Placering blandt alle spillere i kampen (1 = højeste score)
+    order = sorted(range(len(players)), key=lambda i: -scores[i])
+    places = {i: n + 1 for n, i in enumerate(order)}
+    mine = {"score": scores[me_i], "rank": rank, "of": len(mates), "place": places[me_i], "players": len(players),
             "award": next((side for side, i in best.items() if i == me_i), None),
             "kp": round(min((me["k"] + me["a"]) / total("k"), 1), 3) if total("k") else 0,
             "dmgShare": round(me["dmg"] / total("dmg"), 3) if total("dmg") else 0,
@@ -263,37 +266,38 @@ def award(detail):
         p = players[i]
         return {"champ": p["champ"], "name": p.get("name", ""), "score": scores[i], "me": bool(p.get("me"))}
 
-    return {"me": mine, "scores": scores, "awards": {side: i for side, i in best.items()},
-            "vip": who(best["vip"]) if "vip" in best else None, "mvp": who(best["mvp"]) if "mvp" in best else None}
+    return {"me": mine, "scores": scores, "places": places, "awards": {side: i for side, i in best.items()},
+            "mvp": who(best["mvp"]) if "mvp" in best else None, "svp": who(best["svp"]) if "svp" in best else None}
 
 
 def annotate(detail):
-    """Kampens detaljer med score og evt. "vip"/"mvp" på hver spiller (til scoreboardet)."""
+    """Kampens detaljer med score og evt. "mvp"/"svp" på hver spiller (til scoreboardet)."""
     a = award(detail)
     if not a:
         return detail
     marks = {i: side for side, i in a["awards"].items()}
-    players = [dict(p, score=a["scores"][i], award=marks.get(i)) for i, p in enumerate(detail["players"])]
+    players = [dict(p, score=a["scores"][i], place=a["places"][i], award=marks.get(i))
+               for i, p in enumerate(detail["players"])]
     return dict(detail, players=players, me=a["me"])
 
 
 def award_stats(games):
-    """Samlede VIP/MVP-tal for de kampe, hvor detaljerne er hentet (har "score")."""
+    """Samlede MVP/SVP-tal for de kampe, hvor detaljerne er hentet (har "score")."""
     rows = [m for m in games if m.get("score") is not None]
     n = len(rows)
     if not n:
         return {"games": 0, "total": len(games)}
     wins = [m for m in rows if m["win"]]
     losses = [m for m in rows if not m["win"]]
-    vip = sum(1 for m in rows if m.get("award") == "vip")
     mvp = sum(1 for m in rows if m.get("award") == "mvp")
+    svp = sum(1 for m in rows if m.get("award") == "svp")
     ranks = [0] * 5
     for m in rows:
         ranks[min(m.get("rank", 5), 5) - 1] += 1
     champs = {}
     for m in rows:
         if m.get("award"):
-            c = champs.setdefault(m["champ"], {"vip": 0, "mvp": 0})
+            c = champs.setdefault(m["champ"], {"mvp": 0, "svp": 0})
             c[m["award"]] += 1
     best = max(rows, key=lambda m: m["score"])
 
@@ -307,8 +311,8 @@ def award_stats(games):
         streak = max(streak, run)
     recent = chrono(rows)[-40:]
     return {
-        "games": n, "total": len(games), "vip": vip, "mvp": mvp,
-        "vipRate": vip / len(wins) if wins else None, "mvpRate": mvp / len(losses) if losses else None,
+        "games": n, "total": len(games), "mvp": mvp, "svp": svp,
+        "mvpRate": mvp / len(wins) if wins else None, "svpRate": svp / len(losses) if losses else None,
         "avgScore": avg("score"), "avgScoreWin": avg("score", wins), "avgScoreLoss": avg("score", losses),
         "avgRank": avg("rank"), "ranks": ranks, "avgKp": avg("kp"), "avgDmgShare": avg("dmgShare"),
         "avgGoldShare": avg("goldShare"), "avgTakenShare": avg("takenShare"),
@@ -316,7 +320,7 @@ def award_stats(games):
         "streak": streak,
         "best": {"id": best["id"], "champ": best["champ"], "score": best["score"], "time": best["time"],
                  "k": best["k"], "d": best["d"], "a": best["a"], "win": best["win"]},
-        "champs": sorted(({"champ": c, **v, "count": v["vip"] + v["mvp"]} for c, v in champs.items()),
+        "champs": sorted(({"champ": c, **v, "count": v["mvp"] + v["svp"]} for c, v in champs.items()),
                          key=lambda x: -x["count"])[:6],
         "series": [{"id": m["id"], "score": m["score"], "win": bool(m["win"]), "champ": m["champ"], "time": m["time"],
                     "award": m.get("award")} for m in recent],
