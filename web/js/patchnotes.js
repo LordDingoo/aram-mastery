@@ -4,6 +4,15 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.2.0", date: "2026-12-04",
+    da: ["Se live, hvem der er carry", [
+      "Kamp-skærmen viser nu hver spillers placering fra 1 til 10, mens kampen kører, og hvem der er carry på hvert hold.",
+      "Placeringerne dukker op, når begge hold har mindst 3 kills.",
+      "Det er et skøn under kampen: Riot sender ikke skade, skade taget og heal, før kampen er slut, så live afgøres det af kills, assists, dødsfald og værdien af spillerens items. Den endelige placering og MVP/SVP efter kampen kan derfor ændre sig."]],
+    en: ["See live who the carry is", [
+      "The in-game screen now shows every player's place from 1 to 10 while the game is running, and who the carry is on each team.",
+      "The places show up when both teams have at least 3 kills.",
+      "It is an estimate during the game: Riot does not send damage, damage taken and healing until the game is over, so live it is decided by kills, assists, deaths and the value of the player's items. The final place and MVP/SVP after the game can therefore change."]] },
   { v: "3.1.2", date: "2026-12-03",
     da: ["Kamp-skærmen hopper ikke", [
       "Banneret på kamp-skærmen i den nye brugerflade står nu stille. Før kunne uret hoppe ned på en ny linje og flytte KDA, level, CS og guld, når uret eller tallene blev bredere midt i kampen.",

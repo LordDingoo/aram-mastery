@@ -350,14 +350,20 @@ function huntBuildHTML(me) {
 const CS_TIP = () => T("Riot sender kun minion-tallet i spring af 10 under kampen. Det præcise tal kommer efter kampen.", "Riot only sends the minion count in steps of 10 during the game. The exact number comes after the game.");
 const csText = n => (n > 0 ? `${n}+` : `${n}`);
 
+// Placeringen lige nu (1-10) og hvem der bærer hvert hold. Et skøn: se insights.live_ranked.
+const LIVE_PLACE_TIP = () => T("Placering lige nu blandt alle 10. Samme score som MVP og SVP, men Riot sender ikke skade, skade taget og heal under kampen, så de tæller først med bagefter. Den endelige placering kan derfor ændre sig.",
+  "Place right now among all 10. The same score as MVP and SVP, but Riot does not send damage, damage taken and healing during the game, so they only count afterwards. The final place can therefore change.");
+
 function teamBoard(title, players, mine) {
   const k = players.reduce((s, p) => s + p.k, 0);
-  return `<section class="card rv sb-team ${mine ? "mine" : "enemy"}">
+  const ranked = players.some(p => p.place);
+  return `<section class="card rv sb-team ${mine ? "mine" : "enemy"}${ranked ? " ranked" : ""}">
     <div class="team-head"><b>${title}</b><span class="muted">${k} kills</span></div>
-    ${players.map(p => `<div class="sb-row spot${p.me ? " me" : ""}${p.dead ? " dead" : ""}" data-tip="${esc(p.name)}">
+    ${players.map(p => `<div class="sb-row spot${p.me ? " me" : ""}${p.dead ? " dead" : ""}${p.carry ? " carry" : ""}" data-tip="${esc(p.name)}">
+      ${ranked ? `<span class="pl-place p${p.place}" data-tip="${esc(LIVE_PLACE_TIP())}">${p.place || "–"}</span>` : ""}
       <div class="sb-icon"><div class="av"><img src="${icon(p.champ)}" alt=""></div><em>${p.level}</em>${p.dead ? `<span>${p.respawn}</span>` : ""}</div>
       <div class="sb-body">
-        <div class="sb-line"><b>${esc(champName(p.champ))}</b><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
+        <div class="sb-line"><span class="sb-name"><b>${esc(champName(p.champ))}</b>${p.carry ? `<span class="carry-tag">Carry</span>` : ""}</span><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
         <div class="sb-line">${itemsHTML(p.items, 6)}<span class="sb-cs">${csText(p.cs)} cs</span></div>
       </div>
     </div>`).join("")}

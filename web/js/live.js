@@ -249,7 +249,7 @@ function teamBoard(title, players, mine) {
     ${players.map(p => `<div class="sb-row${p.me ? " me" : ""}${p.dead ? " dead" : ""}" data-tip="${esc(p.name)}">
       <div class="sb-icon"><img src="${icon(p.champ)}" alt=""><em>${p.level}</em>${p.dead ? `<span>${p.respawn}</span>` : ""}</div>
       <div class="sb-body">
-        <div class="sb-line"><b>${esc(champName(p.champ))}</b><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
+        <div class="sb-line"><span class="sb-name">${p.place ? `<i class="lp${p.place <= 3 ? ` p${p.place}` : ""}${p.carry ? " carry" : ""}">${p.place}</i>` : ""}<b>${esc(champName(p.champ))}</b></span><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
         <div class="sb-line">${itemsHTML(p.items.slice(0, 6))}<span class="sb-cs">${csText(p.cs)}</span></div>
       </div>
     </div>`).join("")}

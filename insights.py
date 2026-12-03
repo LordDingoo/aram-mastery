@@ -231,6 +231,30 @@ def player_scores(players):
     return out
 
 
+LIVE_MIN_KILLS = 3      # pr. hold: før det er alle næsten ens, og placeringerne siger ingenting
+
+
+def live_ranked(live):
+    """Kampen lige nu med "score", "place" (1 = bedst af alle) og "carry" (bedst på sit hold)
+    på hver spiller. Samme score som MVP/SVP, men Riot sender hverken skade, skade taget
+    eller heal under kampen, så de dele tæller neutralt, og guld er værdien af spillerens
+    items. Den endelige placering efter kampen kan derfor blive en anden."""
+    players = (live or {}).get("players") or []
+    kills = {}
+    for p in players:
+        kills[p.get("team")] = kills.get(p.get("team"), 0) + p.get("k", 0)
+    if len(kills) < 2 or min(kills.values()) < LIVE_MIN_KILLS:
+        return live
+    scores = player_scores([dict(p, gold=p.get("worth", 0), dmg=0, taken=0, heal=0) for p in players])
+    order = sorted(range(len(players)), key=lambda i: -scores[i])
+    places = {i: n + 1 for n, i in enumerate(order)}
+    best = {}
+    for i in order:
+        best.setdefault(players[i]["team"], i)
+    return dict(live, players=[dict(p, score=scores[i], place=places[i], carry=best[p["team"]] == i)
+                               for i, p in enumerate(players)])
+
+
 def award(detail):
     """MVP/SVP og ens egne tal for én kamp. None hvis kampen ikke har begge hold med."""
     players = (detail or {}).get("players") or []

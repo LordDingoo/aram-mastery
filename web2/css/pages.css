@@ -613,6 +613,14 @@
 .sb-line b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .sb-row .items img, .sb-row .items i { width: 22px; height: 22px; border-radius: 5px; }
 .sb-cs { font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* Live-placering (1-10) og hvem der bærer holdet */
+.sb-team.ranked .sb-row { gap: 9px; }
+.sb-row .pl-place { width: 26px; height: 22px; font-variant-numeric: tabular-nums; }
+.sb-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.carry-tag { flex: none; height: 17px; padding: 0 7px; border-radius: 6px; font: 800 9.5px/17px var(--font); letter-spacing: .12em; text-transform: uppercase;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-mid)); color: #1b1306; box-shadow: 0 0 12px rgba(220, 187, 114, .5); }
+.sb-team.enemy .carry-tag { background: linear-gradient(180deg, #ffb3b3, #ff7272 55%, #d94848); color: #2b0606; box-shadow: 0 0 12px rgba(255, 114, 114, .45); }
+.sb-row.carry:not(.me) { background: linear-gradient(90deg, rgba(255, 255, 255, .06), transparent); }
 .feed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 12px; }
 .kf { display: flex; align-items: center; gap: 9px; padding: 4px 8px; border-radius: 9px; font-size: 12px; box-shadow: inset 2px 0 0 #ff8b8b; }
 .kf.new { animation: kf-in .45s var(--ease); }

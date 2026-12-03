@@ -1071,6 +1071,13 @@ code { font: 11px Consolas, monospace; color: var(--gold-hi); background: rgba(1
 .sb-body { min-width: 0; display: grid; gap: 2px; }
 .sb-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .sb-line b { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Live-placering 1-10 (skøn under kampen); ring om den, der bærer holdet */
+.sb-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.sb-line .lp { flex: none; min-width: 17px; height: 15px; padding: 0 3px; border-radius: 4px; background: rgba(255, 255, 255, .08); color: #aeb6c4; font: 800 10px/15px "Segoe UI", sans-serif; font-style: normal; text-align: center; font-variant-numeric: tabular-nums; }
+.sb-line .lp.p1 { background: linear-gradient(180deg, #f0e6d2, #c8aa6e); color: #1b1306; }
+.sb-line .lp.p2 { background: linear-gradient(180deg, #eef2f8, #a9b4c6); color: #10151f; }
+.sb-line .lp.p3 { background: linear-gradient(180deg, #e0a878, #a86a3c); color: #1c0f05; }
+.sb-line .lp.carry { box-shadow: 0 0 0 1px var(--gold), 0 0 8px rgba(200, 170, 110, .6); }
 .sb-line .pl-kda { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sb-cs { font-size: 10px; color: var(--muted); white-space: nowrap; }
 .sb-row .row-items { gap: 2px; }

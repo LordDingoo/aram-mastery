@@ -535,7 +535,7 @@ class Backend:
             "celebrations": self.celebrations,
             "phase": st.get("phase"),
             "currentSkin": getattr(src, "current_skin", None),
-            "live": st.get("live"),
+            "live": insights.live_ranked(st.get("live")),
             "postgame": dict(self.postgame, ready=any(m["id"] == self.postgame["gameId"]
                                                        for m in getattr(src, "matches", {}).values()))
                         if self.postgame else None,
