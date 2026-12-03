@@ -198,7 +198,7 @@ const clock = s => `${Math.floor(s / 60)}:${p2(Math.floor(s % 60))}`;
 const igClock = { base: 0, at: 0, last: null, changed: 0, on: false };
 function syncClock(L) {
   const now = performance.now();
-  if (!L) { igClock.on = false; const el = $("#ig-clock-t"); if (el) el.textContent = "–:––"; return; }
+  if (!L) { igClock.on = false; const el = $("#ig-clock-t"); if (el) setClockText(el, "–:––"); return; }
   if (L.time !== igClock.last) { igClock.last = L.time; igClock.changed = now; }
   const shown = igClock.base + (now - igClock.at) / 1000;
   if (!igClock.on || Math.abs(shown - L.time) > 2) { igClock.base = L.time; igClock.at = now; }
@@ -212,8 +212,13 @@ function tickClock() {
   const frozen = now - igClock.changed > 4000;
   const t = frozen ? igClock.last : igClock.base + (now - igClock.at) / 1000;
   if (frozen) { igClock.base = igClock.last; igClock.at = now; }
-  const text = clock(Math.max(0, t));
-  if (el.textContent !== text) el.textContent = text;
+  setClockText(el, clock(Math.max(0, t)));
+}
+// Hvert tegn i sin egen faste plads, så uret ikke ændrer bredde, når cifrene skifter
+function setClockText(el, text) {
+  if (el.dataset.t === text) return;
+  el.dataset.t = text;
+  el.innerHTML = [...text].map(ch => `<i${ch === ":" ? ' class="c"' : ""}>${ch}</i>`).join("");
 }
 setInterval(tickClock, 200);
 

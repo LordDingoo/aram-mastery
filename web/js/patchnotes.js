@@ -4,6 +4,13 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.1.2", date: "2026-12-03",
+    da: ["Kamp-skærmen hopper ikke", [
+      "Banneret på kamp-skærmen i den nye brugerflade står nu stille. Før kunne uret hoppe ned på en ny linje og flytte KDA, level, CS og guld, når uret eller tallene blev bredere midt i kampen.",
+      "Uret har fået faste pladser til cifrene, så det ikke rykker sig fra sekund til sekund."]],
+    en: ["The in-game screen no longer jumps", [
+      "The banner on the in-game screen in the new interface now stays still. Before, the clock could drop to a new line and move KDA, level, CS and gold when the clock or the numbers got wider during the game.",
+      "The clock has fixed places for its digits, so it does not shift from second to second."]] },
   { v: "3.1.1", date: "2026-12-03",
     da: ["Venners tal matcher", [
       "En ven, der deler via appen, vises nu kun med sine egne kampe fra serveren. Før kunne ældre kampe, som din egen pc havde hentet, blive blandet i, så vennens tal hos dig ikke var de samme, som vennen selv så.",
