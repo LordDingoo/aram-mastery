@@ -4,6 +4,13 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.1.1", date: "2026-12-03",
+    da: ["Venners tal matcher", [
+      "En ven, der deler via appen, vises nu kun med sine egne kampe fra serveren. Før kunne ældre kampe, som din egen pc havde hentet, blive blandet i, så vennens tal hos dig ikke var de samme, som vennen selv så.",
+      "Når en ven begynder at dele, skifter appen selv til vennens egne kampe, næste gang profilen opdateres."]],
+    en: ["Friends' numbers match", [
+      "A friend who shares via the app is now shown with only their own games from the server. Before, older games fetched by your own PC could be mixed in, so the friend's numbers on your side were not the same as the friend saw.",
+      "When a friend starts sharing, the app switches to the friend's own games the next time the profile is updated."]] },
   { v: "3.1.0", date: "2026-12-02",
     da: ["Venner og deling", [
       "Ny side i den nye brugerflade, Venner: følg dine venner og se et kapløb om, hvem der har flest champions på dit mastery-mål, flest point, bedst winrate og flest MVP- og SVP-titler.",

@@ -153,7 +153,10 @@ class Friends:
         # også når League er lukket. Ellers fra klienten (seneste 20 kampe).
         srv = self.b.share.profile(puuid)
         if srv:
-            games.update({str(g["id"]): g for g in srv.get("gameList", [])})
+            # Kun spillerens egne kampe fra serveren, så tallene er de samme, som spilleren selv
+            # ser. Kampe hentet tidligere fra klienten eller Riots API blandes ikke i.
+            shared = {str(g["id"]): g for g in srv.get("gameList", [])}
+            games = shared or games                  # nyoprettet profil uden kampe endnu: behold de gamle
             d.update(profile=dict(srv["profile"], puuid=puuid), mastery=srv.get("mastery", {}), games=games,
                      fetched=time.time(), shared=True, extra=srv.get("extra") or {}, sharedAt=srv.get("updated"))
             self.store(puuid, d)
@@ -202,7 +205,7 @@ class Friends:
             puuid = self.riot_queue.get()
             try:
                 d = self.data(puuid)
-                if d and riot.available() and d["profile"].get("name"):
+                if d and not d.get("shared") and riot.available() and d["profile"].get("name"):
                     self.riot_backfill(puuid, d)
             except Exception:
                 pass
@@ -228,6 +231,8 @@ class Friends:
         def save():
             # Klient-tråden kan have gemt nyt imens: læg kun de nye kampe oven i det nyeste
             cur = dict(self.data(puuid) or d)
+            if cur.get("shared"):                    # deler nu via appen: serverens kampe gælder
+                return
             cur.update(games=dict(cur.get("games", {}), **new), riot=r)
             self.store(puuid, cur)
             self.bump()
