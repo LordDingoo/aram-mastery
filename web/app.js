@@ -137,7 +137,7 @@ async function poll() {
     const text = await (await fetch("/api/state", { cache: "no-store" })).text();
     if (text !== lastJson) { lastJson = text; S = JSON.parse(text); render(); }
   } catch {}
-  setTimeout(poll, 1000);
+  setTimeout(poll, S && S.paused ? 5000 : 1000);   // pause under kampen: spørg sjældent
 }
 
 // ---------------------------------------------------------------- navigation

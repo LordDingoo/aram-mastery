@@ -123,7 +123,10 @@ const EXACT = {
   "Din første mastery med championen": "Your first mastery with the champion",
   // settings
   "Mastery-mål": "Mastery goal", "Hvilket mastery-level tæller som klaret": "Which mastery level counts as done",
-  "Vindue": "Window", "Altid øverst over andre vinduer": "Always on top of other windows", "Fejringer": "Celebrations",
+  "Vindue": "Window", "Altid øverst over andre vinduer": "Always on top of other windows",
+  "Pause under kampen": "Pause during the game",
+  "Til en PC, der er presset under spillet: appen henter ingen live-tal og står helt stille, mens kampen kører.": "For a PC that struggles during the game: the app fetches no live numbers and stands completely still while the game is running.",
+  "Appen henter ingen live-tal, mens kampen kører, så den ikke bruger kræfter. Kampen dukker op, når den er slut. Kan slås fra under Indstillinger.": "The app fetches no live numbers while the game is running, so it uses no power. The game shows up when it is over. Can be turned off in Settings.", "Fejringer": "Celebrations",
   "Spil en lille fanfare, når en champion stiger i mastery": "Play a short fanfare when a champion levels up in mastery",
   "Se hvordan det ser ud": "See what it looks like", "Prøv fejringen": "Try the celebration",
   "Laver et tilfældigt build i champ select, viser det i loading screen og sender det til shoppen i spillet.":

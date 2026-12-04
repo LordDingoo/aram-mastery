@@ -253,11 +253,18 @@ function renderInGame(fresh) {
       <div><small>${T("Guld", "Gold")}</small><b>${fmt(L.gold)}</b></div>` : "";
     $("#ig-me").hidden = !me;
   }
-  const key = JSON.stringify([L && { ...L, time: 0, gold: 0 }, S.build, liveCtx.records != null, LANG]);
+  const key = JSON.stringify([L && { ...L, time: 0, gold: 0 }, S.build, liveCtx.records != null, LANG, S.paused]);
   if (key === liveKey) return;
   const first = liveKey === "";
   liveKey = key;
   const body = $("#ig-body");
+  if (!L && S.paused) {
+    // Pause under kampen: appen spørger slet ikke spillet, og der er intet, der bevæger sig
+    body.innerHTML = `<section class="card empty"><h3>${T("Pause under kampen", "Paused during the game")}</h3><p>${T("Appen henter ingen live-tal, mens kampen kører, så den ikke bruger kræfter. Kampen dukker op her, når den er slut. Kan slås fra under Indstillinger.", "The app fetches no live numbers while the game is running, so it uses no power. The game shows up here when it is over. Can be turned off in Settings.")}</p></section>
+      ${huntBuildHTML(null)}`;
+    hydrate(body, first);
+    return;
+  }
   if (!L) {
     // Loading screen: spillet svarer endnu ikke på live-API'et
     body.innerHTML = `<section class="card rv empty"><div class="spinner"></div><h3>Loading screen</h3><p>${T("Live-tallene dukker op, så snart kampen er i gang.", "The live numbers show up as soon as the game is running.")}</p></section>

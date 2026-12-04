@@ -17,6 +17,8 @@ function renderSettings(fresh) {
       <h3>Vindue</h3>
       <div class="set-row"><span>Altid øverst over andre vinduer</span>
         <label class="switch"><input type="checkbox" id="st-ontop"><i></i></label></div>
+      <div class="set-row" style="margin-top:8px"><span>Pause under kampen<br><span class="muted small">Til en PC, der er presset under spillet: appen henter ingen live-tal og står helt stille, mens kampen kører.</span></span>
+        <label class="switch"><input type="checkbox" id="st-gamepause"><i></i></label></div>
     </section>
     <section class="glass set-card">
       <h3>Fejringer</h3>
@@ -62,6 +64,7 @@ function renderSettings(fresh) {
   $("#st-down").addEventListener("click", () => post({ target_level: S.target - 1 }));
   $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
   $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
+  $("#st-gamepause").addEventListener("change", e => post({ game_pause: e.target.checked }));
   bindSeg("st-lang", v => post({ language: v }));
   $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
   bindSeg("build-mode", v => post({ build_mode: v }));
@@ -101,6 +104,7 @@ function updateSettings() {
   if (!$("#st-target")) return;
   $("#st-target").textContent = S.target;
   $("#st-ontop").checked = !!S.settings.onTop;
+  $("#st-gamepause").checked = !!S.settings.gamePause;
   $("#st-share").checked = !!(S.share && S.share.enabled);
   const on = !!S.settings.buildEnabled;
   $("#build-panel").classList.toggle("on", on);

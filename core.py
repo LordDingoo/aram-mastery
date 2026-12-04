@@ -22,7 +22,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "3.4.0"
+VERSION = "3.4.1"
 APP_NAME = "ARAM Mastery"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
@@ -513,6 +513,7 @@ class LiveSource:
         self.mastery_time = 0
         # Random build - build_enabled/build_mode sættes fra UI'et.
         self.build_enabled = False
+        self.game_pause = False      # "Pause under kampen": spillet spørges slet ikke om live-tal
         self.build_mode = "champ"    # "champ" = passer til champion, "random" = total tilfældigt
         self.builder = BuildMaker()
         self.build = None            # {"champ", "key", "items", "sent"}
@@ -748,6 +749,7 @@ class LiveSource:
             if phase == "ChampSelect":
                 self.cs = None            # ny champ select: start en ny registrering
             self.last_phase = phase
+            self.skin_done = False
             self.mastery_time = 0
             self.match_time = 0
 
@@ -762,8 +764,12 @@ class LiveSource:
             text = PHASES.get(phase, f"Ikke i champ select ({phase})")
             state = {"status": text, "summary": self.summary(), "overview": list(self.champs), "phase": phase}
             if phase in IN_GAME:
-                self.capture_game_skin()
-                state["live"] = self.live_game()
+                if not getattr(self, "skin_done", False):
+                    self.capture_game_skin()
+                if self.game_pause:
+                    state["live"], state["paused"] = None, True
+                else:
+                    state["live"] = self.live_game()
                 build = self.game_build()
                 if build:
                     state["build"] = build
@@ -961,6 +967,7 @@ class LiveSource:
                 self.rekey_champ_select(game["gameId"])
                 self.current_game_id = game["gameId"]
                 self.current_champ = p["championId"]
+                self.skin_done = True   # resten af kampen er der ikke mere at hente
 
     def champ_data(self, champ_id):
         """Championens data (beskåret): titel, roller, spillestil og alle skins med billedstier.
@@ -1246,11 +1253,12 @@ class LiveSource:
         """Live-tal fra den igangværende kamp: tid, spillere, K/D/A, items og events.
         None hvis spillet ikke svarer (fx i loading screen)."""
         try:
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+            if not hasattr(self, "live_ctx"):   # laves kun én gang - det koster at lave en ny hver gang
+                self.live_ctx = ssl.create_default_context()
+                self.live_ctx.check_hostname = False
+                self.live_ctx.verify_mode = ssl.CERT_NONE
             with urllib.request.urlopen("https://127.0.0.1:2999/liveclientdata/allgamedata",
-                                        context=ctx, timeout=1.5) as r:
+                                        context=self.live_ctx, timeout=1.5) as r:
                 data = json.loads(r.read())
         except Exception:
             return None
@@ -1595,6 +1603,8 @@ class DemoSource(LiveSource):
             self.current_champ = 22
             state = {"status": "I kamp (DEMO)", "summary": self.summary(),
                      "overview": list(self.champs), "phase": "InProgress", "live": demo_live(self.champs)}
+            if self.game_pause:
+                state["live"], state["paused"] = None, True
             if self.build_enabled:
                 if self.build and self.build["key"][1] != self.build_mode:
                     self.build = None

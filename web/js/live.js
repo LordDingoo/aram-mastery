@@ -163,10 +163,15 @@ function renderInGame(fresh) {
       <div><small>Guld</small><b>${fmt(L.gold)}</b></div>` : "";
     $("#ig-me").hidden = !me;
   }
-  const key = JSON.stringify([L && { ...L, time: 0, gold: 0 }, S.build, liveCtx.records != null]);
+  const key = JSON.stringify([L && { ...L, time: 0, gold: 0 }, S.build, liveCtx.records != null, S.paused]);
   if (key === gridKey) return;
   gridKey = key;
   const body = $("#ig-body");
+  if (!L && S.paused) {
+    body.innerHTML = `<section class="glass empty-card"><h3>Pause under kampen</h3><p>Appen henter ingen live-tal, mens kampen kører, så den ikke bruger kræfter. Kampen dukker op, når den er slut. Kan slås fra under Indstillinger.</p></section>
+      ${huntBuildHTML(null)}`;
+    return;
+  }
   if (!L) {
     // Loading screen: spillet svarer endnu ikke på live-API'et
     body.innerHTML = `<section class="glass empty-card"><h3>Loading screen</h3><p>Live-tallene dukker op, så snart kampen er i gang.</p></section>

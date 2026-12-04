@@ -28,6 +28,8 @@ PAGES.settings = {
           T("Nordlys, støvkorn, 3D-vip og sløret glas. Slå fra på en langsom maskine.", "Aurora, motes, 3D tilt and blurred glass. Turn off on a slow machine."))
         + row(T("Rolig under kampen", "Calm during the game"), `<label class="switch"><input type="checkbox" id="st-gamecalm"><i></i></label>`,
           T("Slår animationer, støvkorn og slør fra, mens en kamp kører, så appen ikke tager FPS fra spillet.", "Turns off animations, motes and blur while a game is running, so the app does not take FPS from the game."))
+        + row(T("Pause under kampen", "Pause during the game"), `<label class="switch"><input type="checkbox" id="st-gamepause"><i></i></label>`,
+          T("Til en PC, der er presset under spillet: appen henter ingen live-tal og står helt stille, mens kampen kører. Kampen hentes, når den er slut.", "For a PC that struggles during the game: the app fetches no live numbers and stands completely still while the game is running. The game is fetched when it is over."))
         + row(T("Lyd ved level up og achievements", "Sound on level up and achievements"), `<label class="switch"><input type="checkbox" id="st-sound"><i></i></label>`)
         + row(`<span class="muted">${T("Se hvordan en mastery-fejring ser ud", "See what a mastery celebration looks like")}</span>`, `<button class="btn" id="st-test-cel">${T("Prøv fejringen", "Try the celebration")}</button>`))}
       ${card("🎲 Random build",
@@ -48,6 +50,7 @@ PAGES.settings = {
     $("#st-down").addEventListener("click", () => post({ target_level: S.target - 1 }));
     $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
     $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
+    $("#st-gamepause").addEventListener("change", e => post({ game_pause: e.target.checked }));
     bindSeg("st-lang", v => post({ language: v }));
     $("#st-share").addEventListener("change", e => post({ share: e.target.checked }));
     $("#build-on").addEventListener("change", e => post({ build_enabled: e.target.checked }));
@@ -71,6 +74,7 @@ function updateSettings() {
   if (!$("#st-target")) return;
   $("#st-target").textContent = S.target;
   $("#st-ontop").checked = !!S.settings.onTop;
+  $("#st-gamepause").checked = !!S.settings.gamePause;
   const on = !!S.settings.buildEnabled;
   $(".build-panel").classList.toggle("on", on);
   $("#build-on").checked = on;

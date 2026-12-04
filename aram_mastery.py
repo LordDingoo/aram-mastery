@@ -60,6 +60,7 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset
                  ".js": "application/javascript; charset=utf-8", ".woff2": "font/woff2",
                  ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
 MIN_SIZE = (440, 560)
+PAUSED_POLL_SECONDS = 5
 
 
 class Backend:
@@ -82,6 +83,7 @@ class Backend:
         except (KeyError, TypeError, ValueError):
             pass
         source.build_enabled = bool(self.settings.get("build_enabled", False))
+        source.game_pause = bool(self.settings.get("game_pause", False))
         if self.settings.get("build_mode") in ("champ", "random"):
             source.build_mode = self.settings["build_mode"]
         self.state = {"status": "Starter...", "connected": False}
@@ -108,7 +110,8 @@ class Backend:
                 self.state = self.public_state(st)
             except Exception as e:
                 self.state = {"status": f"Fejl: {e}", "connected": False}
-            time.sleep(core.POLL_SECONDS)
+            # Pause under kampen: kun et kig på klienten i ny og næ, så kampens slutning opdages
+            time.sleep(PAUSED_POLL_SECONDS if self.state.get("paused") else core.POLL_SECONDS)
 
     # ---- kampe og statistik
 
@@ -536,6 +539,7 @@ class Backend:
             "phase": st.get("phase"),
             "currentSkin": getattr(src, "current_skin", None),
             "live": insights.live_ranked(st.get("live")),
+            "paused": bool(st.get("paused")),
             "postgame": dict(self.postgame, ready=any(m["id"] == self.postgame["gameId"]
                                                        for m in getattr(src, "matches", {}).values()))
                         if self.postgame else None,
@@ -552,7 +556,7 @@ class Backend:
 
     def public_settings(self):
         return {"buildEnabled": self.source.build_enabled, "buildMode": self.source.build_mode,
-                "onTop": self.on_top(), "language": self.settings.get("language", "da"), "ui": self.ui}
+                "onTop": self.on_top(), "gamePause": self.source.game_pause, "language": self.settings.get("language", "da"), "ui": self.ui}
 
     def on_top(self):
         """Altid øverst: brugerens eget valg - ellers til for det lille klassiske vindue og fra
@@ -669,6 +673,8 @@ class Backend:
             self.settings["share"] = bool(data["share"])
             if not self.settings["share"]:
                 self.share.stop()
+        if "game_pause" in data:
+            self.source.game_pause = self.settings["game_pause"] = bool(data["game_pause"])
         if "ontop" in data:
             self.settings["ontop"] = bool(data["ontop"])
             if self.window:

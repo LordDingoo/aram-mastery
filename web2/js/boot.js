@@ -16,7 +16,7 @@ async function poll() {
       }
     }
   } catch {}
-  setTimeout(poll, 1000);
+  setTimeout(poll, S && S.paused ? 5000 : 1000);   // pause under kampen: spørg sjældent
 }
 
 async function loadStatic() {

@@ -4,6 +4,15 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.4.1", date: "2026-12-04",
+    da: ["Tovtrækker-baren hopper ikke længere, og pause under kampen", [
+      "Tovtrækker-baren på kamp-skærmen sprang frem og tilbage mellem kanterne i 3.4.0. Nu glider fronten på plads og bliver stående.",
+      "Baren tegnes slet ikke, når den står stille under kampen, så appen bruger endnu mindre.",
+      "Ny indstilling: Pause under kampen. Til en PC, der er presset under spillet. Appen henter ingen live-tal og står helt stille, mens kampen kører, og henter kampen, når den er slut. Slås til under Indstillinger."]],
+    en: ["The tug-of-war bar no longer jumps, and pause during the game", [
+      "The tug-of-war bar on the in-game screen jumped back and forth between the edges in 3.4.0. Now the front glides into place and stays there.",
+      "The bar is not drawn at all when it stands still during the game, so the app uses even less.",
+      "New setting: Pause during the game. For a PC that struggles during the game. The app fetches no live numbers and stands completely still while the game is running, and fetches the game when it is over. Turn it on in Settings."]] },
   { v: "3.4.0", date: "2026-12-04",
     da: ["Ny score og rolig under kampen", [
       "Scoren bag placeringer, MVP og SVP er bygget om, så den ligner den, I kender fra Blitz. Alle starter på 50, som er det forventede for ens champion, og får point lagt til eller trukket fra i fem kategorier: kamp, holdspil, overlevelse, frontlinje og tårne.",

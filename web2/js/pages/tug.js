@@ -42,6 +42,7 @@ function tugResize() {
   TUG.W = r.width; TUG.H = r.height;
   TUG.canvas.width = Math.round(r.width * dpr); TUG.canvas.height = Math.round(r.height * dpr);
   TUG.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  TUG.drawn = false;
 }
 addEventListener("resize", tugResize);
 
@@ -141,16 +142,26 @@ function tugFrame(now) {
   const T = TUG, ctx = T.ctx;
   if (!T.canvas || !T.canvas.isConnected) { T.running = false; return; }   // kamp-skærmen er lukket
   requestAnimationFrame(tugFrame);
-  // Rolig tilstand under kampen: baren tegnes kun et par gange i sekundet
+  // Rolig tilstand under kampen: halv billedhastighed, mens der sker noget - og når baren
+  // står stille, tegnes den slet ikke.
   const calm = FX.gameCalm;
-  if (calm && T.last && now - T.last < 400) return;
-  const dt = T.last ? Math.min(calm ? .5 : .05, (now - T.last) / 1000) : 0, t = (now - T.t0) / 1000;
+  if (calm && T.last && now - T.last < 30) return;
+  const dt = T.last ? Math.min(.05, (now - T.last) / 1000) : 0, t = (now - T.t0) / 1000;
   T.last = now;
   if (!T.W) tugResize();
+  const still = !T.waves.length && !T.sparks.length && T.turb < .02 && T.shake < .4 && T.flash.b + T.flash.r < .01
+    && Math.abs(T.vel) < .0005 && Math.abs(T.target - T.front) < .0005;
+  if (calm && still && T.drawn) return;
+  T.drawn = true;
   const W = T.W, H = T.H, cy = H / 2, HH = 10, R = 10;
 
-  T.vel += (26 * (T.target - T.front) - 6.5 * T.vel) * dt;
-  T.front = Math.max(.03, Math.min(.97, T.front + T.vel * dt));
+  // Fjederen regnes i små skridt: med ét stort skridt løber den løbsk og kaster fronten
+  // frem og tilbage mellem kanterne.
+  for (let left = dt; left > 1e-6; left -= .01) {
+    const h = Math.min(.01, left);
+    T.vel += (26 * (T.target - T.front) - 6.5 * T.vel) * h;
+    T.front = Math.max(.03, Math.min(.97, T.front + T.vel * h));
+  }
   T.turb *= Math.pow(.18, dt); T.shake *= Math.pow(.05, dt);
   T.flash.b *= Math.pow(.08, dt); T.flash.r *= Math.pow(.08, dt);
   for (const w of T.waves) w.x += w.speed * dt;
