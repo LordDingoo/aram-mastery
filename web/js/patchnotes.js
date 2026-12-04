@@ -4,6 +4,13 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.4.2", date: "2026-12-04",
+    da: ["Indstillingerne huskes", [
+      "Effekter, rolig under kampen, lyd samt filtre og sortering blev glemt, hver gang appen blev lukket. Nu huskes de.",
+      "De skal sættes én gang til efter denne opdatering."]],
+    en: ["Settings are remembered", [
+      "Effects, calm during the game, sound, and filters and sorting were forgotten every time the app was closed. Now they are remembered.",
+      "They need to be set once more after this update."]] },
   { v: "3.4.1", date: "2026-12-04",
     da: ["Tovtrækker-baren hopper ikke længere, og pause under kampen", [
       "Tovtrækker-baren på kamp-skærmen sprang frem og tilbage mellem kanterne i 3.4.0. Nu glider fronten på plads og bliver stående.",

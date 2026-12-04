@@ -61,6 +61,7 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset
                  ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon"}
 MIN_SIZE = (440, 560)
 PAUSED_POLL_SECONDS = 5
+FIXED_PORT = 47631
 
 
 class Backend:
@@ -931,7 +932,15 @@ def main():
         server.serve_forever()
         return
     import webview
-    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(backend))
+    # Fast port: sidens egne indstillinger (effekter, lyd, filtre) gemmes af browseren pr.
+    # adresse, så med en ny tilfældig port ved hver start var de væk igen. Er porten optaget
+    # (fx to åbne apps), bruges en tilfældig - så huskes de bare ikke den gang.
+    class OnlyOne(ThreadingHTTPServer):
+        allow_reuse_address = False   # ellers lader Windows to apps dele den samme port
+    try:
+        server = OnlyOne(("127.0.0.1", FIXED_PORT), make_handler(backend))
+    except OSError:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(backend))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     backend.url = f"http://127.0.0.1:{server.server_address[1]}/?t={backend.token}"
     width, height = backend.window_size()
