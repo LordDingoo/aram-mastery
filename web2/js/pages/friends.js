@@ -83,7 +83,7 @@ function boardHTML(d) {
     return `<div class="fr-row spot rv${r.me ? " me" : ""}" style="--i:${Math.min(i, 14)}" ${r.me ? `data-go="champions"` : `data-friend="${esc(r.puuid)}"`}>
       <span class="pl-place${v != null && place <= 3 ? ` p${place}` : ""}">${v != null ? ordinal(place) : "–"}</span>
       ${frAvatar(r)}
-      <div class="fr-who"><div class="fr-name">${frName(r)}${r.me ? `<span class="tag gold">${T("Dig", "You")}</span>` : ""}${r.shared ? `<span class="tag hex fr-app" data-tip="${T("Har appen og deler: du ser hele historikken", "Has the app and shares: you see the whole history")}">App</span>` : ""}${r.busy ? `<span class="fr-sync" data-tip="${T("Opdaterer…", "Updating…")}"></span>` : ""}</div>
+      <div class="fr-who"><div class="fr-name">${frName(r)}${r.me ? `<span class="tag gold">${T("Dig", "You")}</span>` : ""}${r.me ? frVersionTag(r.version, d.latest, true) : r.shared ? frVersionTag(r.version, d.latest, false) : ""}${r.busy ? `<span class="fr-sync" data-tip="${T("Opdaterer…", "Updating…")}"></span>` : ""}</div>
         <div class="fr-sub">${r.games ? `${games(r.games)} · ${pct(r.winrate)} winrate` : T("Ingen ARAM-kampe set", "No ARAM games seen")}${sameTeam}</div></div>
       <div class="fr-top">${r.top.map(c => `<img src="${icon(c)}" alt="" loading="lazy" data-tip="${esc(champName(c))}">`).join("")}</div>
       ${frFormDots(r.form)}
@@ -169,11 +169,33 @@ function drawFriends(d, first) {
   $("#fr-sugg").innerHTML = suggHTML(d);
   $("#fr-msg").textContent = frMsg;
   $("#fr-refresh").hidden = !n || !d.clientOnline;
-  $("#fr-note").textContent = frMetric === "done" ? "" : "";
+  // Hvor mange af dem med appen (dig selv med) er på den nyeste version
+  const withApp = [d.me, ...d.friends.filter(r => r.shared)].filter(r => r.version);
+  const current = withApp.filter(r => !frOutdated(r.version, d.latest)).length;
+  $("#fr-note").textContent = withApp.length > 1 && d.latest
+    ? T(`${current} af ${withApp.length} med appen er på den nyeste version (${d.latest})`, `${current} of ${withApp.length} with the app are on the newest version (${d.latest})`) : "";
   $("#fr-foot").textContent = d.clientOnline
     ? T("Spillere med mærket App har selv ARAM Mastery og deler, så du ser hele deres historik. For alle andre viser klienten kun de seneste 20 kampe; appen gemmer dem, så tallene bliver bedre, jo længere du følger nogen.",
       "Players marked App have ARAM Mastery themselves and share, so you see their whole history. For everyone else the client only shows the latest 20 games; the app saves them, so the numbers get better the longer you follow someone.")
     : T("League er lukket, så du ser det, appen sidst hentede. Åbn League for at opdatere eller tilføje spillere.", "League is closed, so you see what the app last fetched. Open League to update or add players.");
+}
+
+// Appens version hos en spiller, der deler: grøn når den er den nyeste, gul når den er ældre
+const frVer = v => String(v || "").split(".").map(n => parseInt(n, 10) || 0);
+function frOutdated(v, latest) {
+  if (!v || !latest) return false;
+  const a = frVer(v), b = frVer(latest);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  return false;
+}
+function frVersionTag(v, latest, me) {
+  const old = frOutdated(v, latest);
+  const tip = me
+    ? (old ? T(`Du har version ${v}. Den nyeste er ${latest}.`, `You have version ${v}. The newest is ${latest}.`) : T(`Du har den nyeste version (${v})`, `You have the newest version (${v})`))
+    : !v ? T("Har appen og deler: du ser hele historikken", "Has the app and shares: you see the whole history")
+    : old ? T(`Har appen og deler, men er på version ${v}. Den nyeste er ${latest}.`, `Has the app and shares, but is on version ${v}. The newest is ${latest}.`)
+    : T(`Har appen og deler, og er på den nyeste version (${v})`, `Has the app and shares, and is on the newest version (${v})`);
+  return `<span class="tag hex fr-app${old ? " old" : ""}${me ? " mine" : ""}" data-tip="${esc(tip)}">${me ? "" : "App"}${v ? `<em>${esc(v)}</em>` : ""}${v ? (old ? `<i class="fr-vold">↑</i>` : `<i class="fr-vok">✓</i>`) : ""}</span>`;
 }
 
 async function frLookup() {
@@ -318,7 +340,7 @@ function drawFriend(d, first, id) {
               ${s.games ? `<span class="chip">${games(s.games)} · <b class="${s.winrate >= .5 ? "good" : "bad"}">${pct(s.winrate)}</b> winrate</span>` : ""}
               ${a.games ? `<span class="chip fr-aw">${awardTag("mvp")}<b>${a.mvp}</b>${awardTag("svp")}<b>${a.svp}</b></span>` : ""}
               ${tg ? `<span class="chip hot" data-tip="${T("Kampe, hvor I var på samme hold (fra dine gemte kampe)", "Games where you were on the same team (from your saved games)")}">${T(`${games(tg.games)} sammen`, `${games(tg.games)} together`)} · ${pct(tg.winrate)}</span>` : ""}
-              ${d.shared ? `<span class="chip fr-shared" data-tip="${T("Spilleren har selv appen og deler sin profil, så du ser hele historikken", "The player has the app and shares their profile, so you see the whole history")}">${T("Deler via appen", "Shares via the app")}${d.extra && d.extra.achievements && d.extra.achievements[1] ? ` · ${d.extra.achievements[0]}/${d.extra.achievements[1]} achievements` : ""}</span>` : ""}
+              ${d.shared ? `<span class="chip fr-shared" data-tip="${T("Spilleren har selv appen og deler sin profil, så du ser hele historikken", "The player has the app and shares their profile, so you see the whole history")}">${T("Deler via appen", "Shares via the app")}${d.extra && d.extra.version ? ` · ${frOutdated(d.extra.version, d.latest) ? T(`version ${d.extra.version} (nyeste er ${d.latest})`, `version ${d.extra.version} (newest is ${d.latest})`) : T(`nyeste version ${d.extra.version}`, `newest version ${d.extra.version}`)}` : ""}${d.extra && d.extra.achievements && d.extra.achievements[1] ? ` · ${d.extra.achievements[0]}/${d.extra.achievements[1]} achievements` : ""}</span>` : ""}
               ${p.private ? `<span class="chip" data-tip="${T("Spilleren har skjult sin profil, så kampene kan mangle.", "The player has hidden their profile, so games may be missing.")}">${T("Skjult profil", "Private profile")}</span>` : ""}</div></div></div>
         <div class="ch-mastery">
           <div class="ch-mbody">

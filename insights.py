@@ -200,32 +200,37 @@ def skin_table(games):
 
 # ---------------------------------------------------------------- MVP og SVP
 #
-# Hver spiller i en kamp får en score ud fra sin andel af holdets arbejde: skade, deltagelse
-# i kills, skade taget, heal og guld - minus andel af holdets dødsfald, plus lidt for KDA.
-# En spiller, der laver præcis en femtedel af alt, lander omkring 7,5.
+# Hver spiller i en kamp får en score ud fra, hvordan spilleren klarer sig mod alle ti i
+# kampen: skade, kills + assists, skade taget, heal og guld - minus dødsfald, plus lidt for KDA.
+# Alt måles mod kampens gennemsnit (1,0 = præcis gennemsnittet af alle spillere), så de samme
+# tal giver den samme score, uanset hvilket hold man er på. En helt gennemsnitlig spiller
+# lander omkring 7,5.
 #   MVP = højeste score på det vindende hold (guld)
 #   SVP = højeste score på det tabende hold (blå)
 # Kræver kampens detaljer (alle 10 spillere), som appen henter i baggrunden.
+#
+# Version 1 (til og med 3.2.0) målte mod spillerens eget hold. Så kunne den bedste på et svagt
+# hold slå en spiller med højere tal på det andet hold. SCORE_VERSION bruges af delingen til at
+# sende kampene igen, når formlen er ændret.
+SCORE_VERSION = 2
+
 
 def player_scores(players):
     """Score pr. spiller, i samme rækkefølge som players."""
-    teams = {}
-    for p in players:
-        t = teams.setdefault(p["team"], {"k": 0, "d": 0, "dmg": 0, "taken": 0, "heal": 0, "gold": 0, "n": 0})
-        for key in ("k", "d", "dmg", "taken", "heal", "gold"):
-            t[key] += p.get(key, 0) or 0
-        t["n"] += 1
+    n = max(len(players), 1)
+    total = {key: sum(p.get(key, 0) or 0 for p in players) for key in ("d", "dmg", "taken", "heal", "gold")}
+    total["td"] = sum(p["k"] + p["a"] for p in players)
     out = []
     for p in players:
-        t = teams[p["team"]]
-        even = 1 / max(t["n"], 1)                       # en lige andel (0,2 med fem på holdet)
+        def share(key, value=None):
+            """Spillerens tal i forhold til gennemsnittet af alle i kampen (1,0 = gennemsnit).
+            Findes tallet slet ikke (fx skade under kampen), tæller det neutralt."""
+            value = (p.get(key, 0) or 0) if value is None else value
+            return value / (total[key] / n) if total[key] else 1.0
 
-        def share(key):
-            return (p.get(key, 0) or 0) / t[key] / even if t[key] else 1.0
-
-        kp = (p["k"] + p["a"]) / t["k"] if t["k"] else 0
+        takedowns = share("td", p["k"] + p["a"])
         kda_ratio = (p["k"] + p["a"]) / max(p["d"], 1)
-        score = (3.0 * share("dmg") + 2.5 * min(kp, 1) / 0.6 + 1.5 * share("taken") + 1.0 * min(share("heal"), 3)
+        score = (3.0 * share("dmg") + 2.5 * min(takedowns, 1 / 0.6) + 1.5 * share("taken") + 1.0 * min(share("heal"), 3)
                  + 1.0 * share("gold") - 2.0 * share("d") + min(kda_ratio, 10) / 4)
         out.append(round(max(score, 0), 2))
     return out

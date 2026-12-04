@@ -4,6 +4,17 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.3.0", date: "2026-12-04",
+    da: ["Alle ti sammenlignes direkte", [
+      "Scoren bag placeringer, MVP og SVP sammenligner nu alle ti spillere direkte. Før blev hver spiller målt mod sit eget hold, så den bedste på et svagt hold kunne få 1. pladsen foran en spiller med højere tal på det andet hold.",
+      "Skade, kills og assists, skade taget, heal, guld og dødsfald måles nu mod gennemsnittet af alle i kampen. De samme tal giver den samme score, uanset hvilket hold man er på.",
+      "Placeringer, MVP og SVP i alle gemte kampe er regnet om med den nye udregning, så dine tal kan have flyttet sig. Det gælder også live-placeringen under kampen.",
+      "Venner: du kan nu se, hvilken version af appen hver ven er på, og om det er den nyeste."]],
+    en: ["All ten are compared directly", [
+      "The score behind places, MVP and SVP now compares all ten players directly. Before, every player was measured against their own team, so the best player on a weak team could take 1st place ahead of a player with higher numbers on the other team.",
+      "Damage, kills and assists, damage taken, healing, gold and deaths are now measured against the average of everyone in the game. The same numbers give the same score no matter which team you are on.",
+      "Places, MVP and SVP in all saved games have been recalculated with the new score, so your numbers may have moved. This also applies to the live place during the game.",
+      "Friends: you can now see which version of the app each friend is on, and whether it is the newest."]] },
   { v: "3.2.0", date: "2026-12-04",
     da: ["Se live, hvem der er carry", [
       "Kamp-skærmen viser nu hver spillers placering fra 1 til 10, mens kampen kører, og hvem der er carry på hvert hold.",

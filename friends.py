@@ -26,6 +26,7 @@ import core
 import insights
 import riot
 import stats
+import updater
 
 FOLDER = os.path.join(core.DATA_DIR, "friends")
 STALE_SECONDS = 20 * 60          # så gammel må en vens data være, før den hentes igen
@@ -348,7 +349,15 @@ class Friends:
                 "games": s["games"], "winrate": s.get("winrate"), "kda": s.get("kda"), "form": v["form"],
                 "mvp": a.get("mvp", 0), "svp": a.get("svp", 0), "avgScore": a.get("avgScore"),
                 "busy": v.get("busy", False), "fetched": v.get("fetched"), "together": v.get("together"),
-                "shared": v.get("shared", False)}
+                "shared": v.get("shared", False),
+                # Den version af appen, spilleren sidst delte fra (kun dem, der deler)
+                "version": (v.get("extra") or {}).get("version") if v.get("shared") else None}
+
+    def latest(self, versions=()):
+        """Den nyeste version, appen kender til: sin egen, en opdatering der venter, eller en
+        nyere, som en ven allerede kører."""
+        known = [core.VERSION, (self.b.updater.info or {}).get("version"), *versions]
+        return max((v for v in known if v), key=updater.version_tuple)
 
     # ---- til siden
 
@@ -406,14 +415,16 @@ class Friends:
         played = [dict(m, app=m["puuid"] in app) for m in played]
         sugg = sorted((dict(f, app=f["puuid"] in app) for f in chat if f["puuid"] not in have and f["puuid"] not in shown),
                       key=lambda f: (not f["app"], not f["inLol"], not f["online"], f["name"].lower()))
-        return {"me": self.row(self.me()), "friends": rows, "waiting": waiting, "suggestions": sugg, "played": played,
+        return {"me": dict(self.row(self.me()), version=core.VERSION), "friends": rows, "waiting": waiting,
+                "suggestions": sugg, "played": played, "latest": self.latest(r.get("version") for r in rows),
                 "clientOnline": bool(self.lcu()) or self.b.demo, "riotKey": riot.available(), "target": core.TARGET_LEVEL,
                 "sharing": self.b.share.can_read()}
 
     def friend(self, puuid):
         self.want(puuid)
         v = self.view(puuid)
-        base = {"pinned": puuid in self.pinned(), "me": self.me(), "clientOnline": bool(self.lcu()) or self.b.demo}
+        base = {"pinned": puuid in self.pinned(), "me": self.me(), "clientOnline": bool(self.lcu()) or self.b.demo,
+                "latest": self.latest([((v or {}).get("extra") or {}).get("version")])}
         if not v:
             f = next((f for f in self.chat[1] if f["puuid"] == puuid), {})
             return dict(base, loading=True, busy=puuid in self.busy, error=self.errors.get(puuid),
@@ -505,5 +516,7 @@ class Friends:
                     "topDmg": rank == 1, "topDmgGame": False}
             out[f"demo-{n}"] = {"profile": {"puuid": f"demo-{n}", "name": name, "tag": tag, "icon": 4560 + n * 3, "level": rnd.randint(90, 640)},
                                 "mastery": levels, "games": games, "fetched": time.time()}
+            if n < 4:                                # fire af dem deler via appen, én på en ældre version
+                out[f"demo-{n}"].update(shared=True, extra={"version": "3.1.0" if n == 2 else core.VERSION})
         self.demo_data = out
         return out

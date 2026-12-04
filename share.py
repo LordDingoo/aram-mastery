@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 import core
+import insights
 
 SERVER = os.environ.get("ARAM_MASTERY_SERVER", "https://kodeskuret.duckdns.org/aram-mastery")
 SYNC_SECONDS = 45
@@ -124,14 +125,15 @@ class Share:
             self.call("POST", "/profile", payload, token)
             st["profile"] = h
             self.save()
-        # Kampe: nye, og dem der har fået score, siden de blev sendt (detaljerne hentes bagefter)
+        # Kampe: nye, dem der har fået score, siden de blev sendt (detaljerne hentes bagefter),
+        # og dem der blev sendt med en ældre udgave af score-formlen
         sent = st.setdefault("sent", {})
-        todo = [g for g in self.b.all_matches() if str(g["id"]) not in sent or ("score" in g and not sent[str(g["id"])])]
+        todo = [g for g in self.b.all_matches() if str(g["id"]) not in sent or ("score" in g and sent[str(g["id"])] != insights.SCORE_VERSION)]
         for i in range(0, len(todo), BATCH):
             part = todo[i:i + BATCH]
             self.call("POST", "/games", {"games": part}, token, timeout=40)
             for g in part:
-                sent[str(g["id"])] = "score" in g
+                sent[str(g["id"])] = insights.SCORE_VERSION if "score" in g else False
             self.save()
         self.sent_games = len(sent)
         self.status = "ok"
