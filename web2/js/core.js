@@ -331,6 +331,7 @@ function render() {
   if (!S) return;
   if (S.settings && S.settings.language) setLanguage(S.settings.language);
   document.body.classList.toggle("connected", !!S.connected);
+  FX.game(IN_GAME.includes(S.phase));
   if (!updateShell()) return;
   showToasts();
   checkCelebrations();

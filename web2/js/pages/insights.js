@@ -120,7 +120,7 @@ function awardsHTML(d) {
         <div class="totals one">
           <div><span>${T("Bedst på dit hold", "Best on your team")}</span><b>${pct((a.mvp + a.svp) / a.games)} ${T("af kampene", "of the games")}</b></div>
           <div><span>${T("Flest kampe i træk med en titel", "Most games in a row with a title")}</span><b>${a.streak}</b></div>
-          <div class="click-row" data-match="${a.best.id}"><span>${T("Bedste kamp", "Best game")}</span><b>${esc(champName(a.best.champ))} · ${dec(a.best.score, 1)}</b></div>
+          <div class="click-row" data-match="${a.best.id}"><span>${T("Bedste kamp", "Best game")}</span><b>${esc(champName(a.best.champ))} · ${dec(a.best.score, 0)}</b></div>
         </div>
       </section>
       <section class="card s4 rv">
@@ -159,7 +159,7 @@ function drawScoreChart(d) {
   if (!el || !a || !a.games) return;
   chart(el, a.series.map(p => ({ y: p.score, id: p.id, win: p.win, axis: shortDate(p.time),
     label: `${champName(p.champ)} · ${p.win ? T("sejr", "win") : T("tab", "loss")}${p.award ? " · " + p.award.toUpperCase() : ""} · ${shortDate(p.time)}` })),
-    { kind: "bars", height: 275, yMin: 0, yFormat: v => dec(v, 1), ref: a.avgScore });
+    { kind: "bars", height: 275, yMin: 0, yFormat: v => dec(v, 0), ref: a.avgScore });
 }
 
 function drawInsights(d, first) {

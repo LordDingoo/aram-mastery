@@ -207,6 +207,7 @@ function render() {
   if (!S) return;
   if (S.settings && S.settings.language) setLanguage(S.settings.language);
   document.body.classList.toggle("connected", !!S.connected);
+  document.body.classList.toggle("game-calm", IN_GAME.includes(S.phase));   // rolig, mens kampen kører
   $("#status").textContent = S.status || "";
   if (S.target) $("#target").textContent = S.target;
   if (S.version) document.title = `ARAM Mastery ${S.version}`;

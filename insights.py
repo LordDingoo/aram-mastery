@@ -8,6 +8,7 @@ seneste session. Rene funktioner - intet gemmes.
 import math
 import time
 
+import scoredata
 from stats import chrono, kda
 
 # ---------------------------------------------------------------- engelske tekster
@@ -200,40 +201,94 @@ def skin_table(games):
 
 # ---------------------------------------------------------------- MVP og SVP
 #
-# Hver spiller i en kamp får en score ud fra, hvordan spilleren klarer sig mod alle ti i
-# kampen: skade, kills + assists, skade taget, heal og guld - minus dødsfald, plus lidt for KDA.
-# Alt måles mod kampens gennemsnit (1,0 = præcis gennemsnittet af alle spillere), så de samme
-# tal giver den samme score, uanset hvilket hold man er på. En helt gennemsnitlig spiller
-# lander omkring 7,5.
+# Hver spiller i en kamp får en score, hvor 50 er det forventede for spillerens champion.
+# Scoren er bygget som Blitz' (deres præcise tal er ikke offentlige):
+#   1. Hvert tal måles mod gennemsnittet af de ti i kampen (1,0 = gennemsnittet).
+#   2. Det sammenlignes med, hvad championen plejer at ligge på (scoredata.py, udledt af
+#      rigtige ARAM-kampe): en support forventes at lave mindre skade end en mage, en tank at
+#      afbøde mere end en marksman.
+#   3. Afstanden til det forventede (i "typiske afstande", højst 2,5) ganges med tallets vægt
+#      og lægges til eller trækkes fra de 50.
+# Tallene er samlet i fem kategorier, og vægtene afhænger af championens klasse (WEIGHTS).
 #   MVP = højeste score på det vindende hold (guld)
 #   SVP = højeste score på det tabende hold (blå)
-# Kræver kampens detaljer (alle 10 spillere), som appen henter i baggrunden.
+# Kræver kampens detaljer (alle 10 spillere), som appen henter i baggrunden. Mangler et tal
+# for hele kampen (ældre gemte kampe, eller under kampen hvor Riot kun sender K/D/A), tæller
+# det ikke med.
 #
-# Version 1 (til og med 3.2.0) målte mod spillerens eget hold. Så kunne den bedste på et svagt
-# hold slå en spiller med højere tal på det andet hold. SCORE_VERSION bruges af delingen til at
-# sende kampene igen, når formlen er ændret.
-SCORE_VERSION = 2
+# Version 1 (til 3.2.0) målte mod spillerens eget hold. Version 2 (3.3.0) målte alle ti mod
+# hinanden uden hensyn til champion. SCORE_VERSION bruges af delingen til at sende kampene
+# igen, når formlen er ændret.
+SCORE_VERSION = 3
+SCORE_BASE = 50
+SCORE_SCALE = 18          # point for at ligge én typisk afstand over det forventede i alt
+SCORE_CLAMP = 2.5
+
+# kategori -> [(tal, andel af kategorien)]. "d" (dødsfald) tæller omvendt: færre er bedre.
+CATEGORIES = {
+    "combat": (("dmg", .30), ("dpg", .16), ("k", .30), ("kda", .24)),
+    "teamplay": (("kp", .60), ("cc", .20), ("heal", .20)),
+    "survival": (("d", 1.0),),
+    "frontline": (("mit", 1.0),),
+    "objectives": (("turret", 1.0),),
+}
+# Støtte- og tank-klasser bedømmes mere på holdspil og frontlinje, og deres holdspil vægter
+# heal og crowd control højere.
+TEAMPLAY = {"support": (("kp", .40), ("cc", .20), ("heal", .40)), "tank": (("kp", .50), ("cc", .40), ("heal", .10))}
+WEIGHTS = {     # klasse -> kategoriens vægt (summen er 1)
+    None: {"combat": .46, "teamplay": .27, "survival": .15, "frontline": .07, "objectives": .05},
+    "fighter": {"combat": .40, "teamplay": .24, "survival": .13, "frontline": .17, "objectives": .06},
+    "tank": {"combat": .25, "teamplay": .30, "survival": .13, "frontline": .27, "objectives": .05},
+    "support": {"combat": .22, "teamplay": .50, "survival": .15, "frontline": .08, "objectives": .05},
+}
+_STAT = {s: i for i, s in enumerate(scoredata.STATS)}
+
+
+def _values(p, team_kills):
+    return {"dmg": p.get("dmg", 0) or 0, "dpg": (p.get("dmg", 0) or 0) / max(p.get("gold", 0) or 0, 1),
+            "k": p["k"], "kda": (p["k"] + p["a"]) / max(p["d"], 1), "kp": (p["k"] + p["a"]) / max(team_kills, 1),
+            "cc": p.get("cc", 0) or 0, "heal": p.get("heal", 0) or 0, "d": p["d"],
+            "mit": p.get("mit", 0) or 0, "turret": p.get("turret", 0) or 0}
+
+
+def score_breakdown(players):
+    """Pr. spiller (samme rækkefølge som players): {"score", "cls", "cats": {kategori: point},
+    "best": [tal], "worst": [tal]}."""
+    kills = {}
+    for p in players:
+        kills[p["team"]] = kills.get(p["team"], 0) + p["k"]
+    vals = [_values(p, kills[p["team"]]) for p in players]
+    n = max(len(players), 1)
+    mean = {s: sum(v[s] for v in vals) / n for s in scoredata.STATS}
+    out = []
+    for p, v in zip(players, vals):
+        cls, expected = scoredata.CHAMPS.get(p.get("champ"), (None, None))
+        weights = WEIGHTS.get(cls, WEIGHTS[None])
+        cats, parts = {}, []
+        for cat, stats in CATEGORIES.items():
+            if cat == "teamplay":
+                stats = TEAMPLAY.get(cls, stats)
+            points = 0.0
+            for stat, part in stats:
+                if mean[stat] <= 0:
+                    continue                        # tallet findes ikke for denne kamp
+                i = _STAT[stat]
+                z = (v[stat] / mean[stat] - (expected[i] if expected else 1.0)) / scoredata.SD[i]
+                z = max(-SCORE_CLAMP, min(SCORE_CLAMP, -z if stat == "d" else z))
+                pts = SCORE_SCALE * weights[cat] * part * z
+                points += pts
+                parts.append((pts, stat))
+            cats[cat] = round(points, 1)
+        parts.sort()
+        out.append({"score": round(max(SCORE_BASE + sum(pts for pts, _ in parts), 0), 1), "cls": cls, "cats": cats,
+                    "best": [s for pts, s in reversed(parts[-2:]) if pts >= 1],
+                    "worst": [s for pts, s in parts[:2] if pts <= -1]})
+    return out
 
 
 def player_scores(players):
     """Score pr. spiller, i samme rækkefølge som players."""
-    n = max(len(players), 1)
-    total = {key: sum(p.get(key, 0) or 0 for p in players) for key in ("d", "dmg", "taken", "heal", "gold")}
-    total["td"] = sum(p["k"] + p["a"] for p in players)
-    out = []
-    for p in players:
-        def share(key, value=None):
-            """Spillerens tal i forhold til gennemsnittet af alle i kampen (1,0 = gennemsnit).
-            Findes tallet slet ikke (fx skade under kampen), tæller det neutralt."""
-            value = (p.get(key, 0) or 0) if value is None else value
-            return value / (total[key] / n) if total[key] else 1.0
-
-        takedowns = share("td", p["k"] + p["a"])
-        kda_ratio = (p["k"] + p["a"]) / max(p["d"], 1)
-        score = (3.0 * share("dmg") + 2.5 * min(takedowns, 1 / 0.6) + 1.5 * share("taken") + 1.0 * min(share("heal"), 3)
-                 + 1.0 * share("gold") - 2.0 * share("d") + min(kda_ratio, 10) / 4)
-        out.append(round(max(score, 0), 2))
-    return out
+    return [b["score"] for b in score_breakdown(players)]
 
 
 LIVE_MIN_KILLS = 3      # pr. hold: før det er alle næsten ens, og placeringerne siger ingenting
@@ -241,16 +296,16 @@ LIVE_MIN_KILLS = 3      # pr. hold: før det er alle næsten ens, og placeringer
 
 def live_ranked(live):
     """Kampen lige nu med "score", "place" (1 = bedst af alle) og "carry" (bedst på sit hold)
-    på hver spiller. Samme score som MVP/SVP, men Riot sender hverken skade, skade taget
-    eller heal under kampen, så de dele tæller neutralt, og guld er værdien af spillerens
-    items. Den endelige placering efter kampen kan derfor blive en anden."""
+    på hver spiller. Samme score som MVP/SVP, men Riot sender kun kills, dødsfald og assists
+    under kampen, så skade, heal, crowd control, frontlinje og tårne tæller først med
+    bagefter. Den endelige placering efter kampen kan derfor blive en anden."""
     players = (live or {}).get("players") or []
     kills = {}
     for p in players:
         kills[p.get("team")] = kills.get(p.get("team"), 0) + p.get("k", 0)
     if len(kills) < 2 or min(kills.values()) < LIVE_MIN_KILLS:
         return live
-    scores = player_scores([dict(p, gold=p.get("worth", 0), dmg=0, taken=0, heal=0) for p in players])
+    scores = player_scores([dict(p, gold=p.get("worth", 0), dmg=0, heal=0, cc=0, mit=0, turret=0) for p in players])
     order = sorted(range(len(players)), key=lambda i: -scores[i])
     places = {i: n + 1 for n, i in enumerate(order)}
     best = {}
@@ -266,7 +321,8 @@ def award(detail):
     me_i = next((i for i, p in enumerate(players) if p.get("me")), None)
     if me_i is None or len({p["team"] for p in players}) < 2:
         return None
-    scores = player_scores(players)
+    breakdown = score_breakdown(players)
+    scores = [b["score"] for b in breakdown]
     best = {}
     for i, p in enumerate(players):
         side = "mvp" if p.get("win") else "svp"
@@ -296,6 +352,7 @@ def award(detail):
         return {"champ": p["champ"], "name": p.get("name", ""), "score": scores[i], "me": bool(p.get("me"))}
 
     return {"me": mine, "scores": scores, "places": places, "awards": {side: i for side, i in best.items()},
+            "breakdown": breakdown,
             "mvp": who(best["mvp"]) if "mvp" in best else None, "svp": who(best["svp"]) if "svp" in best else None}
 
 
@@ -305,7 +362,7 @@ def annotate(detail):
     if not a:
         return detail
     marks = {i: side for side, i in a["awards"].items()}
-    players = [dict(p, score=a["scores"][i], place=a["places"][i], award=marks.get(i))
+    players = [dict(p, score=a["scores"][i], place=a["places"][i], award=marks.get(i), bd=a["breakdown"][i])
                for i, p in enumerate(detail["players"])]
     return dict(detail, players=players, me=a["me"])
 

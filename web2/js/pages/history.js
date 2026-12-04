@@ -106,7 +106,7 @@ function carryChip(players) {
   return `<div class="carry-chip${c.me ? " me" : ""}" data-champ="${c.champ}" data-tip="${esc(c.name || "")}">
     <div class="av"><img src="${icon(c.champ)}" alt=""></div>
     <div><small>${T("Bar dit hold", "Carried your team")}</small><b>${c.me ? T("Dig", "You") + " · " : ""}${esc(champName(c.champ))}</b></div>
-    <span>${c.score != null ? `Score <b>${dec(c.score, 1)}</b> · ` : ""}<b>${pct(share)}</b> ${T("af skaden", "of the damage")}</span>
+    <span>${c.score != null ? `Score <b>${dec(c.score, 0)}</b> · ` : ""}<b>${pct(share)}</b> ${T("af skaden", "of the damage")}</span>
   </div>`;
 }
 
@@ -115,7 +115,7 @@ function teamsHTML(players, { items = true } = {}) {
   const me = players.find(p => p.me) || players[0];
   const carry = carryOf(players);
   const key = teamMetric === "score" && players[0].score == null ? "dmg" : teamMetric, max = Math.max(.01, ...players.map(p => p[key] || 0));
-  const num = v => (key === "score" ? dec(v, 1) : fmt(v));
+  const num = v => (key === "score" ? dec(v, 0) : fmt(v));
   const team = mine => {
     const list = players.filter(p => (p.team === me.team) === mine).sort((a, b) => (b[key] || 0) - (a[key] || 0));
     if (mine) list.sort((a, b) => (b === carry) - (a === carry));      // den der bar holdet står altid øverst
@@ -197,7 +197,7 @@ function drawMatch(id, md) {
         <div class="mh-left"><div class="av" data-champ="${cid}"><img src="${icon(cid)}" alt=""></div>
           <div><h1 class="${base.win ? "res-win" : "res-loss"}">${base.win ? T("Sejr", "Victory") : T("Tab", "Defeat")}</h1>
             <div class="mh-sub">${esc(champName(cid))}${m && m.skinName && m.skinName !== champName(cid) ? ` · ${esc(m.skinName)}` : ""} · ${esc(modeName(base.mode))} · ${dateText(base.time)} · ${dur(durS)}</div>
-            <div class="chips" style="margin-top:10px">${full && full.me ? `${awardTag(full.me.award, "big")}<span class="chip">Score <b>${dec(full.me.score, 1)}</b> · ${T(`nr. ${full.me.rank} på holdet`, `#${full.me.rank} on the team`)}${full.me.place ? ` · ${T(`nr. ${full.me.place} af ${full.me.players}`, `#${full.me.place} of ${full.me.players}`)}` : ""}</span>` : ""}${multiTag(base)}${kp != null ? `<span class="chip">${T("Med i", "Part of")} <b>${pct(Math.min(kp, 1))}</b> ${T("af holdets kills", "of the team's kills")}</span>` : ""}
+            <div class="chips" style="margin-top:10px">${full && full.me ? `${awardTag(full.me.award, "big")}<span class="chip">Score <b>${dec(full.me.score, 0)}</b> · ${T(`nr. ${full.me.rank} på holdet`, `#${full.me.rank} on the team`)}${full.me.place ? ` · ${T(`nr. ${full.me.place} af ${full.me.players}`, `#${full.me.place} of ${full.me.players}`)}` : ""}</span>` : ""}${multiTag(base)}${kp != null ? `<span class="chip">${T("Med i", "Part of")} <b>${pct(Math.min(kp, 1))}</b> ${T("af holdets kills", "of the team's kills")}</span>` : ""}
               ${dmgShare != null ? `<span class="chip"><b>${pct(dmgShare)}</b> ${T("af holdets skade", "of the team's damage")}</span>` : ""}</div></div></div>
         ${grade ? `<div class="mh-grade" data-tip="${esc(T(`Appens karakter: dine tal i kampen mod dit snit i ${games(md.average.games)} med ${champName(cid)}.`, `The app's grade: your numbers in this game vs. your average in ${games(md.average.games)} with ${champName(cid)}.`))}">${ringHTML(Math.min(1, grade.score / 1.6), 92, 6, "", `<b class="grade-l">${grade.letter}</b>`)}</div>` : ""}
       </div>

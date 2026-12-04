@@ -4,6 +4,21 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.4.0", date: "2026-12-04",
+    da: ["Ny score og rolig under kampen", [
+      "Scoren bag placeringer, MVP og SVP er bygget om, så den ligner den, I kender fra Blitz. Alle starter på 50, som er det forventede for ens champion, og får point lagt til eller trukket fra i fem kategorier: kamp, holdspil, overlevelse, frontlinje og tårne.",
+      "Hver champion måles mod, hvad den plejer at lave: en support forventes ikke at lave samme skade som en mage, og en tank bedømmes mere på frontlinje og crowd control. Forventningerne er udledt af rigtige ARAM-kampe.",
+      "Hold musen over en spillers placering i en kamp for at se, hvordan scoren fordeler sig, og hvad spilleren var bedst og svagest til.",
+      "Placeringer, MVP og SVP i alle gemte kampe er regnet om. Appen henter de ekstra tal til ældre kampe, når League er åbent, så tallene kan flytte sig lidt de første minutter.",
+      "Rolig under kampen: mens en kamp kører, slår appen animationer, støvkorn og slør fra, så den ikke tager FPS fra spillet. I den nye brugerflade kan det slås fra under Indstillinger → Effekter og lyd.",
+      "Venner, der ikke har opdateret endnu, vises uden score, indtil deres app har sendt kampene igen."]],
+    en: ["New score and calm during the game", [
+      "The score behind places, MVP and SVP has been rebuilt to resemble the one you know from Blitz. Everyone starts at 50, which is what is expected for your champion, and gains or loses points in five categories: combat, teamplay, survival, frontline and objectives.",
+      "Every champion is measured against what it usually does: a support is not expected to deal the same damage as a mage, and a tank is judged more on frontline and crowd control. The expectations are derived from real ARAM games.",
+      "Hover a player's place in a game to see how the score breaks down, and what the player was best and worst at.",
+      "Places, MVP and SVP in all saved games have been recalculated. The app fetches the extra numbers for older games when League is open, so the numbers may move a little during the first minutes.",
+      "Calm during the game: while a game is running, the app turns off animations, motes and blur so it does not take FPS from the game. In the new interface it can be turned off under Settings → Effects and sound.",
+      "Friends who have not updated yet are shown without a score until their app has sent the games again."]] },
   { v: "3.3.0", date: "2026-12-04",
     da: ["Alle ti sammenlignes direkte", [
       "Scoren bag placeringer, MVP og SVP sammenligner nu alle ti spillere direkte. Før blev hver spiller målt mod sit eget hold, så den bedste på et svagt hold kunne få 1. pladsen foran en spiller med højere tal på det andet hold.",

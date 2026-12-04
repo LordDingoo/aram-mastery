@@ -3,8 +3,17 @@
 // Indstillinger ("Færre effekter") og følger Windows' "reducer bevægelse".
 
 const FX = {
-  get on() { return (ui.fx || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "calm" : "full")) === "full"; },
-  apply() { document.body.classList.toggle("calm-fx", !FX.on); if (FX.on) motes.start(); },
+  // Rolig tilstand: mens en kamp kører, står appen helt stille (ingen animationer, støvkorn
+  // eller slør), så den ikke tager grafikkort fra spillet. Kan slås fra under Indstillinger.
+  inGame: false,
+  get gameCalm() { return this.inGame && ui.gameCalm !== false; },
+  game(now) { if (now !== this.inGame) { this.inGame = now; this.apply(); } },
+  get on() { return !this.gameCalm && (ui.fx || (matchMedia("(prefers-reduced-motion: reduce)").matches ? "calm" : "full")) === "full"; },
+  apply() {
+    document.body.classList.toggle("calm-fx", !FX.on);
+    document.body.classList.toggle("game-calm", FX.gameCalm);
+    if (FX.on) motes.start();
+  },
 };
 
 // ---------------------------------------------------------------- baggrunden

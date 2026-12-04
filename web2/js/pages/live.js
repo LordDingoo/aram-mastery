@@ -351,8 +351,8 @@ const CS_TIP = () => T("Riot sender kun minion-tallet i spring af 10 under kampe
 const csText = n => (n > 0 ? `${n}+` : `${n}`);
 
 // Placeringen lige nu (1-10) og hvem der bærer hvert hold. Et skøn: se insights.live_ranked.
-const LIVE_PLACE_TIP = () => T("Placering lige nu blandt alle 10. Samme score som MVP og SVP, men Riot sender ikke skade, skade taget og heal under kampen, så de tæller først med bagefter. Den endelige placering kan derfor ændre sig.",
-  "Place right now among all 10. The same score as MVP and SVP, but Riot does not send damage, damage taken and healing during the game, so they only count afterwards. The final place can therefore change.");
+const LIVE_PLACE_TIP = () => T("Placering lige nu blandt alle 10. Samme score som MVP og SVP, men under kampen sender Riot kun kills, dødsfald og assists. Skade, heal, crowd control, frontlinje og tårne tæller først med bagefter, så den endelige placering kan ændre sig.",
+  "Place right now among all 10. The same score as MVP and SVP, but during the game Riot only sends kills, deaths and assists. Damage, healing, crowd control, frontline and turrets only count afterwards, so the final place can change.");
 
 function teamBoard(title, players, mine) {
   const k = players.reduce((s, p) => s + p.k, 0);

@@ -128,15 +128,21 @@ class Share:
         # Kampe: nye, dem der har fået score, siden de blev sendt (detaljerne hentes bagefter),
         # og dem der blev sendt med en ældre udgave af score-formlen
         sent = st.setdefault("sent", {})
-        todo = [g for g in self.b.all_matches() if str(g["id"]) not in sent or ("score" in g and sent[str(g["id"])] != insights.SCORE_VERSION)]
+        todo = [g for g in self.b.all_matches() if str(g["id"]) not in sent or ("score" in g and sent[str(g["id"])] != self.mark(g))]
         for i in range(0, len(todo), BATCH):
             part = todo[i:i + BATCH]
             self.call("POST", "/games", {"games": part}, token, timeout=40)
             for g in part:
-                sent[str(g["id"])] = insights.SCORE_VERSION if "score" in g else False
+                sent[str(g["id"])] = self.mark(g)
             self.save()
         self.sent_games = len(sent)
         self.status = "ok"
+
+    @staticmethod
+    def mark(g):
+        """Hvad der blev sendt for en kamp: formlens version og scoren. Ændrer en af dem sig
+        (ny formel, eller kampens detaljer er hentet igen med flere tal), sendes kampen igen."""
+        return f"{insights.SCORE_VERSION}:{g['score']}" if "score" in g else False
 
     def stop(self):
         """Deling slået fra: slet profilen på serveren og glem nøglen."""

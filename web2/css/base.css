@@ -468,3 +468,6 @@ body.calm-fx .enter .rv { animation-duration: .01s; animation-delay: 0s; }
 body.still *, body.still *::before, body.still *::after { transition: none !important; animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
 body.still .rv { opacity: 1 !important; animation: none !important; }
 body.still .cgrid.anim .cc { animation: none !important; }
+
+/* Rolig tilstand under kampen: alt står stille, så appen ikke tager grafikkort fra spillet */
+body.game-calm *, body.game-calm *::before, body.game-calm *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; }

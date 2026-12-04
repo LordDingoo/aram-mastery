@@ -30,6 +30,7 @@ import updater
 
 FOLDER = os.path.join(core.DATA_DIR, "friends")
 STALE_SECONDS = 20 * 60          # så gammel må en vens data være, før den hentes igen
+SCORE_SINCE = (3, 4, 0)       # første version med den nuværende score (insights.SCORE_VERSION 3)
 RIOT_GAMES_PER_REFRESH = 60      # ældre ARAM-kampe pr. opdatering (ét kald pr. kamp)
 ONLINE = ("chat", "away", "dnd", "mobile")
 
@@ -46,9 +47,9 @@ def detail_from(g):
             "win": bool(st.get("win")), "k": st.get("kills", 0), "d": st.get("deaths", 0), "a": st.get("assists", 0),
             "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
             "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0), "lvl": st.get("champLevel", 0),
-            "items": [st.get(f"item{i}", 0) for i in range(7)]})
+            "items": [st.get(f"item{i}", 0) for i in range(7)], **core.detail_stats(st)})
     return {"gameId": g.get("gameId"), "duration": g.get("gameDuration", 0), "mode": g.get("gameMode"),
-            "time": g.get("gameCreation"), "players": players}
+            "time": g.get("gameCreation"), "players": players, "v": core.DETAIL_VERSION}
 
 
 def same_player(p, prof):
@@ -64,6 +65,7 @@ class Friends:
         self.rev = 0
         self.mem = {}              # puuid -> gemte data
         self.awards = {}           # (puuid, gameId) -> egne tal fra insights.award
+        self.full = set()          # gameId'er, hvis detaljer har alle scorens tal
         self.busy = set()
         self.errors = {}
         self.queue = queue.Queue()
@@ -116,6 +118,15 @@ class Friends:
 
     def detail(self, game_id):
         return core.load_json(os.path.join(FOLDER, "games", f"{game_id}.json")) or None
+
+    def has_full_detail(self, game_id):
+        """Detaljerne er hentet og har alle de tal, scoren bruger (ældre filer mangler nogle)."""
+        if game_id in self.full:
+            return True
+        if (self.detail(game_id) or {}).get("v", 1) >= core.DETAIL_VERSION:
+            self.full.add(game_id)
+            return True
+        return False
 
     def has_detail(self, game_id):
         return os.path.isfile(os.path.join(FOLDER, "games", f"{game_id}.json"))
@@ -187,13 +198,16 @@ class Friends:
             self.store(puuid, d)
             self.bump()
             # Alle 10 spillere i hver kamp (til MVP/SVP), nyeste først
-            missing = sorted((g for g in games.values() if not self.has_detail(g["id"])), key=lambda g: -g["time"])
+            # (også dem, der blev hentet, før scoren fik brug for flere tal)
+            missing = sorted((g for g in games.values() if not self.has_full_detail(g["id"])), key=lambda g: -g["time"])
             for n, g in enumerate(missing[:40], 1):
                 try:
                     core.save_json(os.path.join(FOLDER, "games", f"{g['id']}.json"),
                                    detail_from(lcu.get(f"/lol-match-history/v1/games/{g['id']}")))
                 except Exception:
                     continue
+                for key in [k for k in self.awards if k[1] == g["id"]]:
+                    del self.awards[key]             # scoren regnes om med de nye tal
                 if n % 8 == 0:
                     self.bump()
             self.bump()
@@ -307,6 +321,14 @@ class Friends:
         if not d:
             return None
         out = self.build(d["profile"], d.get("mastery", {}), self.games_of(puuid, d))
+        # En ven, der deler fra en version før den nuværende score (3.4.0), har scorer i en
+        # anden skala. MVP/SVP og placeringer vises stadig, men selve tallene skjules, indtil
+        # vennen har opdateret, og appen har sendt kampene igen.
+        version = (d.get("extra") or {}).get("version") if d.get("shared") else None
+        if version and updater.version_tuple(version) < SCORE_SINCE:
+            out["awards"] = dict(out["awards"], avgScore=None, avgScoreWin=None, avgScoreLoss=None)
+            out["games"] = [dict(g, score=None) if g.get("score") is not None else g for g in out["games"]]
+            out["oldScore"] = True
         out.update(fetched=d.get("fetched"), busy=puuid in self.busy, error=self.errors.get(puuid),
                    pending=sum(1 for g in d.get("games", {}).values() if "score" not in g and not self.has_detail(g["id"])) if not self.b.demo else 0,
                    riotKnown=(d.get("riot") or {}).get("known"), together=self.together(puuid),
@@ -502,8 +524,8 @@ class Friends:
             for i in range(rnd.randint(14, 26)):
                 win = rnd.random() < .42 + .14 * skill
                 k, d, a = rnd.randint(3, 22), rnd.randint(3, 15), rnd.randint(8, 42)
-                score = round(rnd.uniform(5.5, 9) + (1.6 if win else 0) + rnd.random() * 2, 2)
-                rank = max(1, min(5, int(6.4 - score / 2.1)))
+                score = round(rnd.uniform(36, 56) + (6 if win else 0) + rnd.random() * 9, 1)
+                rank = max(1, min(5, int(6.2 - (score - 34) / 7)))
                 games[str(9000 + n * 100 + i)] = {
                     "id": 9000 + n * 100 + i, "champ": rnd.choice(mains), "time": now - i * rnd.randint(5, 30) * 3600000,
                     "dur": rnd.randint(780, 1500), "mode": rnd.choice(["KIWI", "KIWI", "ARAM"]), "win": win, "k": k, "d": d, "a": a,

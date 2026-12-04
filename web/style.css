@@ -1321,3 +1321,6 @@ html[lang="en"] .pn-da, html:not([lang="en"]) .pn-en { display: none; }
 }
 .kf .mk.kf-ours { color: #a9d0ff; text-shadow: 0 0 10px rgba(61, 139, 255, .6); }
 .kf .mk.kf-theirs { color: #ffb0a8; text-shadow: 0 0 10px rgba(255, 74, 74, .6); }
+
+/* Rolig tilstand under kampen: alt står stille, så appen ikke tager grafikkort fra spillet */
+body.game-calm *, body.game-calm *::before, body.game-calm *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; }

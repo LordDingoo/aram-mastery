@@ -137,7 +137,10 @@ function tugFrame(now) {
   const T = TUG, ctx = T.ctx;
   if (!T.canvas || !T.canvas.isConnected) { T.running = false; return; }   // kamp-skærmen er lukket
   requestAnimationFrame(tugFrame);
-  const dt = T.last ? Math.min(.05, (now - T.last) / 1000) : 0, t = (now - T.t0) / 1000;
+  // Rolig tilstand under kampen: baren tegnes kun et par gange i sekundet
+  const calm = document.body.classList.contains("game-calm");
+  if (calm && T.last && now - T.last < 400) return;
+  const dt = T.last ? Math.min(calm ? .5 : .05, (now - T.last) / 1000) : 0, t = (now - T.t0) / 1000;
   T.last = now;
   if (!T.W) tugResize();
   const W = T.W, H = T.H, cy = H / 2, HH = 10, R = 10;

@@ -26,6 +26,8 @@ PAGES.settings = {
       ${card(T("Effekter og lyd", "Effects and sound"),
         row(T("Fulde effekter", "Full effects"), `<label class="switch"><input type="checkbox" id="st-fx"><i></i></label>`,
           T("Nordlys, støvkorn, 3D-vip og sløret glas. Slå fra på en langsom maskine.", "Aurora, motes, 3D tilt and blurred glass. Turn off on a slow machine."))
+        + row(T("Rolig under kampen", "Calm during the game"), `<label class="switch"><input type="checkbox" id="st-gamecalm"><i></i></label>`,
+          T("Slår animationer, støvkorn og slør fra, mens en kamp kører, så appen ikke tager FPS fra spillet.", "Turns off animations, motes and blur while a game is running, so the app does not take FPS from the game."))
         + row(T("Lyd ved level up og achievements", "Sound on level up and achievements"), `<label class="switch"><input type="checkbox" id="st-sound"><i></i></label>`)
         + row(`<span class="muted">${T("Se hvordan en mastery-fejring ser ud", "See what a mastery celebration looks like")}</span>`, `<button class="btn" id="st-test-cel">${T("Prøv fejringen", "Try the celebration")}</button>`))}
       ${card("🎲 Random build",
@@ -52,6 +54,8 @@ PAGES.settings = {
     bindSeg("build-mode", v => post({ build_mode: v }));
     $("#st-fx").checked = FX.on;
     $("#st-fx").addEventListener("change", e => { ui.fx = e.target.checked ? "full" : "calm"; save("ui", ui); FX.apply(); });
+    $("#st-gamecalm").checked = ui.gameCalm !== false;
+    $("#st-gamecalm").addEventListener("change", e => { ui.gameCalm = e.target.checked; save("ui", ui); FX.apply(); });
     $("#st-sound").checked = ui.sound === true;
     $("#st-sound").addEventListener("change", e => { ui.sound = e.target.checked; save("ui", ui); if (ui.sound) SFX.chime(); });
     $("#st-test-cel").addEventListener("click", () => {

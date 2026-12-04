@@ -22,7 +22,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 APP_NAME = "ARAM Mastery"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
@@ -378,6 +378,16 @@ def champ_trim(data):
 
 
 MATCH_SYNC_SECONDS = 60
+# Kampdetaljer (alle 10 spillere) fik i version 2 også crowd control, skade afbødet og
+# tårnskade, som scoren bruger. Ældre filer hentes igen i baggrunden, når klienten er åben.
+DETAIL_VERSION = 2
+
+
+def detail_stats(st):
+    """De tal fra en spillers stats, scoren bruger ud over K/D/A, skade, heal og guld."""
+    return {"cc": st.get("timeCCingOthers", 0), "mit": st.get("damageSelfMitigated", 0),
+            "turret": st.get("damageDealtToTurrets", 0)}
+
 ARAM_MODES = {"ARAM", "KIWI"}   # KIWI = ARAM: Mayhem
 MODE_NAMES = {"ARAM": "ARAM", "KIWI": "ARAM: Mayhem"}
 
@@ -1145,13 +1155,16 @@ class LiveSource:
             except OSError:
                 self.details_have = set()
             self.details_failed = set()
+            # Filer fra før DETAIL_VERSION mangler tal, scoren bruger: de hentes igen
+            self.details_old = {gid for gid in self.details_have
+                                if (load_json(os.path.join(folder, f"{gid}.json")) or {}).get("v", 1) < DETAIL_VERSION}
             self.details_rev = getattr(self, "details_rev", 0) + 1
         return self.details_have
 
     def details_missing(self):
         have = self.details_known()
         return [m["id"] for m in getattr(self, "matches", {}).values()
-                if str(m["id"]) not in have and m["id"] not in self.details_failed]
+                if (str(m["id"]) not in have or str(m["id"]) in self.details_old) and m["id"] not in self.details_failed]
 
     def sync_details(self):
         if not getattr(self, "puuid", None):
@@ -1164,8 +1177,9 @@ class LiveSource:
         got = 0
         for gid in missing[:self.DETAILS_PER_POLL]:
             try:
-                self.game_detail(gid)
+                self.game_detail(gid, refresh=str(gid) in self.details_old)
                 self.details_have.add(str(gid))
+                self.details_old.discard(str(gid))
                 got += 1
             except Exception:
                 self.details_failed.add(gid)       # prøves igen næste gang appen startes
@@ -1189,15 +1203,17 @@ class LiveSource:
             cache[game_id] = saved
         return saved or None
 
-    def game_detail(self, game_id):
+    def game_detail(self, game_id, refresh=False):
+        """refresh: hent fra klienten igen, selvom kampen ligger på disken (ældre fil uden alle tal)."""
         cache = self.__dict__.setdefault("game_cache", {})
-        if game_id in cache:
-            return cache[game_id]
         path = os.path.join(DATA_DIR, "games", f"{getattr(self, 'puuid', None)}", f"{game_id}.json")
-        saved = load_json(path)
-        if saved:
-            cache[game_id] = saved
-            return saved
+        if not refresh:
+            if game_id in cache:
+                return cache[game_id]
+            saved = load_json(path)
+            if saved:
+                cache[game_id] = saved
+                return saved
         g = self.lcu.get(f"/lol-match-history/v1/games/{game_id}")
         names = {}
         for pi in g.get("participantIdentities", []):
@@ -1215,9 +1231,10 @@ class LiveSource:
                 "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
                 "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0),
                 "lvl": st.get("champLevel", 0), "items": [st.get(f"item{i}", 0) for i in range(7)],
+                **detail_stats(st),
             })
         out = {"gameId": game_id, "duration": g.get("gameDuration", 0), "mode": g.get("gameMode"),
-               "time": g.get("gameCreation"), "players": players}
+               "time": g.get("gameCreation"), "players": players, "v": DETAIL_VERSION}
         cache[game_id] = out
         save_json(path, out)
         self.details_known().add(str(game_id))
