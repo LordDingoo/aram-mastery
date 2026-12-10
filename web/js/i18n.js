@@ -49,8 +49,8 @@ const EXACT = {
     "Play an ARAM game with the app open and your overview shows up here. The client only provides the last ~20 games, so the app saves every game itself from now on.",
   "Flest kills": "Most kills", "Mest skade": "Most damage", "Bedste KDA": "Best KDA", "Flest assists": "Most assists",
   "Længste win streak": "Longest win streak", "Flest i træk med den": "Most in a row with it", "Ingen kampe endnu.": "No games yet.",
-  "Reroll- og bænk-statistik er utilgængelig endnu. Klienten gemmer ikke rerolls, så appen registrerer dem selv under champ select fra nu af.":
-    "Reroll and bench stats are unavailable so far. The client doesn't store rerolls, so the app tracks them itself during champ select from now on.",
+  "Bænk-statistik er utilgængelig endnu. Klienten gemmer ikke bænk-valg, så appen registrerer dem selv under champ select fra nu af.":
+    "Bench stats are unavailable so far. The client doesn't store bench picks, so the app tracks them itself during champ select from now on.",
   "Champ selects registreret": "Champ selects tracked", "Rerolls brugt": "Rerolls used", "Rerolls pr. kamp": "Rerolls per game",
   "Valgt fra bænken": "Picked from bench", "Oftest rerollet væk": "Most often rerolled away", "Oftest taget fra bænken": "Most often taken from bench",
   "Ingen endnu": "None yet",

@@ -95,8 +95,6 @@ function drawMatch(id) {
   let csLine = "";
   if (cs) {
     const parts = [];
-    if (cs.allowReroll) parts.push(`${cs.rerolls} reroll${cs.rerolls === 1 ? "" : "s"}`);
-    if (cs.rerolledAway && cs.rerolledAway.length) parts.push(`rerollede ${cs.rerolledAway.map(champName).join(", ")} væk`);
     if (cs.fromBench && cs.fromBench.length) parts.push(`tog ${cs.fromBench.map(champName).join(", ")} fra bænken`);
     if (cs.start && cs.start !== cs.final) parts.push(`startede med ${champName(cs.start)}`);
     if (parts.length) csLine = `<p class="muted small">Champ select: ${esc(parts.join(" · "))}.</p>`;

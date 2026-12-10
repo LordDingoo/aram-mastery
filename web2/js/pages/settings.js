@@ -7,6 +7,7 @@ PAGES.settings = {
     const card = (title, body, cls = "") => `<section class="card rv set-card ${cls}"><h3>${title}</h3>${body}</section>`;
     const row = (text, control, sub = "") => `<div class="set-row"><span>${text}${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`;
     paint(`<div class="settings">
+      ${profileCardHTML()}
       ${card(T("Mastery-mål", "Mastery goal"), row(T("Hvilket mastery-level tæller som klaret", "Which mastery level counts as done"),
         `<div class="stepper"><button id="st-down" aria-label="−">−</button><b id="st-target"></b><button id="st-up" aria-label="+">+</button></div>`,
         T("Kan også ændres nederst i menuen – rul med musehjulet over tallet", "Can also be changed at the bottom of the menu – scroll the mouse wheel over the number")))}
@@ -20,7 +21,7 @@ PAGES.settings = {
           T("Dine egne tal sendes til ARAM Masterys server: Riot ID, mastery, achievements og dine gemte ARAM-kampe. Så kan dine venner se hele din historik på Venner-siden, og du kan se deres. Slår du det fra, slettes din profil på serveren.",
             "Your own numbers are sent to the ARAM Mastery server: Riot ID, mastery, achievements and your saved ARAM games. Then your friends can see your whole history on the Friends page, and you can see theirs. If you turn it off, your profile on the server is deleted."))
         + row(`<span class="muted" id="st-share-msg"></span>`, ""))}
-      ${card(T("Sprog", "Language"), row(T("Appens sprog", "The app's language"), seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "da")))}
+      ${card(T("Sprog", "Language"), row(T("Appens sprog", "The app's language"), seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "en")))}
       ${card(T("Vindue", "Window"), row(T("Altid øverst over andre vinduer", "Always on top of other windows"), `<label class="switch"><input type="checkbox" id="st-ontop"><i></i></label>`,
         T("Vinduets størrelse huskes til næste gang", "The window size is remembered for next time")))}
       ${card(T("Effekter og lyd", "Effects and sound"),
@@ -41,12 +42,23 @@ PAGES.settings = {
         ${row(`<span class="muted">${T("Mappe", "Folder")}</span>`, `<code id="st-dir"></code>`)}
         ${row(`<span class="muted">${T("Gemte kampe", "Saved games")}</span>`, `<b id="st-games"></b>`)}
         <p class="hint">${T("Champion-klassificeringen til holdanalysen kan rettes i", "The champion classification for the team analysis can be adjusted in")} <code>champion_roles.json</code> ${T("i samme mappe.", "in the same folder.")}</p>`)}
+      ${card(T("Hjælp og feedback", "Help and feedback"),
+        row(T("Fundet en fejl, eller har du en idé?", "Found a bug or have an idea?"), `<button class="btn" id="st-bug">${T("Rapportér en fejl", "Report a bug")}</button>`,
+          T("Skriv hvad der skete – det tager et øjeblik og går direkte til udvikleren.", "Write what happened – it takes a moment and goes straight to the developer.")))}
+      ${card(T("Om appen", "About"),
+        `<p class="muted about-text">${T("ARAM Mastery er et gratis hobbyprojekt. Appen er ikke godkendt af Riot Games og afspejler ikke synspunkterne eller holdningerne hos Riot Games eller nogen, der officielt er involveret i at producere eller administrere Riot Games' ejendomme. Riot Games og alle tilknyttede ejendomme er varemærker eller registrerede varemærker tilhørende Riot Games, Inc.",
+          "ARAM Mastery is a free hobby project. It isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.")}</p>`
+        + row(T("Hvad appen gemmer og sender", "What the app saves and sends"), `<button class="btn" id="st-privacy">${T("Privatliv", "Privacy")}</button>`)
+        + row(T("Appens kode ligger åbent på GitHub", "The app's code is open on GitHub"), `<button class="btn" id="st-source">${T("Se kildekoden", "View the source")}</button>`))}
       ${card(T("Genveje", "Shortcuts"), row(T("Søg efter champion eller side", "Search for a champion or a page"), `<span><kbd>Ctrl</kbd> <kbd>K</kbd></span>`) + row(T("Tilbage", "Back"), `<kbd>Esc</kbd>`))}
     </div>
     <p class="hint center rv">ARAM Mastery ${esc(S.version || "")} · ${T("ikke godkendt af Riot Games", "not endorsed by Riot Games")}</p>`);
     bindSeg("st-ui", v => { if (v !== "new") post({ ui: v }); });
     $("#st-upd").addEventListener("click", checkForUpdate);
     $("#st-pn").addEventListener("click", openNotes);
+    $("#st-bug").addEventListener("click", openBug);
+    $("#st-privacy").addEventListener("click", openPrivacy);
+    $("#st-source").addEventListener("click", () => openLink("source"));
     $("#st-down").addEventListener("click", () => post({ target_level: S.target - 1 }));
     $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
     $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
@@ -72,6 +84,7 @@ PAGES.settings = {
 
 function updateSettings() {
   if (!$("#st-target")) return;
+  updateProfileCard();
   $("#st-target").textContent = S.target;
   $("#st-ontop").checked = !!S.settings.onTop;
   $("#st-gamepause").checked = !!S.settings.gamePause;
@@ -132,4 +145,98 @@ function openNotes() {
   document.addEventListener("keydown", onKey, true);
   el.addEventListener("click", e => { if (e.target === el) close(); });
   $("#notes-x").addEventListener("click", close);
+}
+
+// ---------------------------------------------------------------- små dialoger
+
+// En dialog i samme stil som patch notes. Returnerer elementet; close() lukker den.
+function openSheet(id, title, body, cls = "") {
+  if ($("#" + id)) return null;
+  const el = document.createElement("div");
+  el.id = id;
+  el.className = "sheet-wrap";
+  el.innerHTML = `<div class="notes sheet ${cls}" role="dialog" aria-modal="true">
+    <div class="notes-head"><h3>${title}</h3><button class="btn round" data-x aria-label="${T("Luk", "Close")}">✕</button></div>
+    <div class="notes-list sheet-body">${body}</div></div>`;
+  document.body.appendChild(el);
+  const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); el.close(); } };
+  el.close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); };
+  document.addEventListener("keydown", onKey, true);
+  el.addEventListener("mousedown", e => { if (e.target === el) el.close(); });
+  $("[data-x]", el).addEventListener("click", el.close);
+  return el;
+}
+
+// Åbner en af appens faste adresser i browseren (backenden kender adresserne).
+function openLink(link) {
+  fetch("/api/open", { method: "POST", headers: { "X-Token": TOKEN }, body: JSON.stringify({ link }) }).catch(() => {});
+}
+
+// Fejlrapport: teksten sendes til serveren sammen med appens version, Windows-versionen,
+// sproget og brugernavnet.
+function openBug() {
+  const p = S.profile || {};
+  const el = openSheet("bug", T("Rapportér en fejl", "Report a bug"), `<form id="bug-form" class="bug-form" novalidate>
+    <p class="muted">${T("Hvad skete der, og hvad havde du forventet? Skriv gerne, hvilken side du var på, og hvad du trykkede på. Idéer og ønsker er også velkomne.",
+      "What happened, and what did you expect? Feel free to say which page you were on and what you clicked. Ideas and wishes are welcome too.")}</p>
+    <textarea id="bug-text" maxlength="4000" rows="8" spellcheck="false" placeholder="${T("Skriv her…", "Write here…")}"></textarea>
+    <label class="wel-field"><span>${T("E-mail, hvis du vil have svar (valgfrit)", "Email, if you want a reply (optional)")}</span>
+      <div class="field">${picon("mail")}<input id="bug-contact" type="email" maxlength="200" spellcheck="false" autocomplete="email" value="${esc(p.mode === "user" ? p.email || "" : "")}"></div></label>
+    <p class="hint">${T("Med beskeden sendes appens version, din Windows-version, sproget og dit brugernavn. Ingen kampe eller filer.",
+      "Sent with the message: the app version, your Windows version, the language and your username. No games or files.")}</p>
+    <div class="wel-msg" id="bug-msg" role="alert"></div>
+    <div class="bug-btns"><button class="btn primary" type="submit" id="bug-send">${T("Send", "Send")}</button></div>
+  </form>`, "bug-sheet");
+  if (!el) return;
+  const text = $("#bug-text"), msg = $("#bug-msg"), send = $("#bug-send");
+  text.focus();
+  $("#bug-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (send.disabled) return;
+    const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("bad", !!bad); };
+    if (text.value.trim().length < 10) { say(T("Skriv lidt mere, så vi kan forstå fejlen.", "Write a little more so we can understand the problem."), true); return; }
+    send.disabled = true; say(T("Sender…", "Sending…"));
+    let r = { error: "offline" };
+    try {
+      const res = await fetch("/api/bug", { method: "POST", headers: { "X-Token": TOKEN }, body: JSON.stringify({ text: text.value, contact: $("#bug-contact").value, ui: "new" }) });
+      if (res.ok) r = await res.json();
+    } catch {}
+    if (!el.isConnected) return;
+    if (r.ok) {
+      $(".sheet-body", el).innerHTML = `<div class="bug-done"><b>${T("Tak – den er sendt", "Thank you – it is sent")}</b>
+        <p class="muted">${T("Din besked er landet hos udvikleren. Den slags gør appen bedre.", "Your message has reached the developer. This is what makes the app better.")}</p>
+        <button class="btn primary" id="bug-ok">${T("Luk", "Close")}</button></div>`;
+      $("#bug-ok").addEventListener("click", el.close);
+      $("#bug-ok").focus();
+      return;
+    }
+    send.disabled = false;
+    say(r.error === "limited" ? T("Du har sendt mange på kort tid. Prøv igen om lidt.", "You have sent many in a short time. Try again in a little while.")
+      : r.error === "short" ? T("Skriv lidt mere, så vi kan forstå fejlen.", "Write a little more so we can understand the problem.")
+      : T("Kunne ikke sende. Tjek din forbindelse og prøv igen.", "Could not send. Check your connection and try again."), true);
+  });
+}
+
+// Privatliv: det samme som PRIVACY.md i repoet, i kort form.
+function openPrivacy() {
+  const part = (title, items) => `<article class="note"><div class="note-top"><b>${title}</b></div><ul>${items.map(t => `<li>${t}</li>`).join("")}</ul></article>`;
+  const el = openSheet("privacy", T("Privatliv", "Privacy"),
+    part(T("På din computer", "On your computer"), [
+      T("Dine kampe, mastery, achievements og indstillinger gemmes i en mappe på din egen computer. Appen læser dem fra League-klienten, mens den kører.", "Your games, mastery, achievements and settings are saved in a folder on your own computer. The app reads them from the League client while it is running."),
+      T("Ingen reklamer, ingen sporing og ingen statistik om, hvordan du bruger appen.", "No ads, no tracking and no statistics about how you use the app.")])
+    + part(T("Deling (kan slås fra)", "Sharing (can be turned off)"), [
+      T("Er deling slået til, sendes dine egne tal til ARAM Masterys server: Riot ID, profilikon, mastery, achievements og dine gemte ARAM-kampe – uden de andre spilleres navne.", "If sharing is on, your own numbers are sent to the ARAM Mastery server: Riot ID, profile icon, mastery, achievements and your saved ARAM games – without the other players' names."),
+      T("Andre med appen kan se dem på Venner-siden. Slår du deling fra, slettes det hele fra serveren.", "Others with the app can see them on the Friends page. If you turn sharing off, all of it is deleted from the server.")])
+    + part(T("Profil (valgfrit)", "Profile (optional)"), [
+      T("Opretter du en profil, gemmer serveren dit brugernavn, din e-mail, din adgangskode (kun som en hash, aldrig i klar tekst) og hvilke League-konti der hører til profilen.", "If you create a profile, the server saves your username, your email, your password (only as a hash, never in plain text) and which League accounts belong to the profile."),
+      T("E-mailen bruges kun til koder ved oprettelse og nulstilling og til én velkomstmail. Ingen nyhedsbreve, og den gives ikke videre. Mails sendes gennem Gmail.", "The email is only used for sign-up and reset codes and one welcome email. No newsletters, and it is never passed on. Emails are sent through Gmail."),
+      T("Som gæst sendes ingen e-mail eller adgangskode nogen steder hen.", "As a guest no email or password is sent anywhere."),
+      T("Slet profilen under Indstillinger → Profil, så fjernes den fra serveren med det samme.", "Delete the profile under Settings → Profile, and it is removed from the server right away.")])
+    + part(T("Fejlrapporter og opdatering", "Bug reports and updates"), [
+      T("En fejlrapport indeholder din tekst, appens version, din Windows-version, sproget, dit brugernavn og din e-mail, hvis du selv skriver den.", "A bug report contains your text, the app version, your Windows version, the language, your username and your email if you enter it yourself."),
+      T("Appen spørger GitHub, om der er en ny version, og henter billeder fra Riots og CommunityDragons servere. De ser din IP-adresse, som enhver hjemmeside gør.", "The app asks GitHub whether there is a new version and fetches images from Riot's and CommunityDragon's servers. They see your IP address, as any website does.")])
+    + part(T("Kontakt", "Contact"), [
+      T("ARAM Mastery er et hobbyprojekt lavet af LordDingoo i Danmark. Serveren står i EU. Spørgsmål, indsigt i dine data eller sletning: arammastery@gmail.com.", "ARAM Mastery is a hobby project made by LordDingoo in Denmark. The server is located in the EU. Questions, access to your data or deletion: arammastery@gmail.com.")])
+    + `<div class="set-row sheet-foot"><span class="muted">${T("Den fulde tekst ligger på GitHub", "The full text is on GitHub")}</span><button class="btn" id="privacy-full">${T("Åbn", "Open")}</button></div>`);
+  if (el) $("#privacy-full").addEventListener("click", () => openLink("privacy"));
 }

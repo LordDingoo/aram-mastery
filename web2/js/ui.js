@@ -122,11 +122,11 @@ function matchRow(m, i = 0, { date = true } = {}) {
     <div class="mr-art" style="background-image:url('${splash(m.champ, m.skin)}')"></div>
     <div class="mr-who"><div class="av"><img src="${icon(m.champ)}" alt="" loading="lazy"></div>
       <div><div class="mr-res">${m.win ? T("Sejr", "Victory") : T("Tab", "Defeat")}${awardTag(m.award)}</div>
-      <div class="mr-meta">${esc(champName(m.champ))}</div><div class="mr-meta faint">${date ? dateText(m.time) : timeText(m.time)}</div></div></div>
+      <div class="mr-meta">${esc(champName(m.champ))}</div><div class="mr-meta faint">${date ? dateText(m.time) : timeText(m.time)}${m.dur ? ` · ${Math.round(m.dur / 60)} min` : ""}</div></div></div>
     <div class="mr-kda"><b>${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b><span class="${ratio >= 4 ? "gold" : ""}">KDA ${dec(ratio, 2)}</span>${m.score != null ? `<span class="mr-score" data-tip="${T(`Score ${dec(m.score, 0)} · nr. ${m.rank} på holdet${m.place ? ` · nr. ${m.place} af ${m.players}` : ""}`, `Score ${dec(m.score, 0)} · #${m.rank} on the team${m.place ? ` · #${m.place} of ${m.players}` : ""}`)}">${dec(m.score, 0)}</span>` : ""}</div>
     <div class="mr-tags">${tags}</div>
     ${itemsHTML(m.items)}
-    <div class="mr-dmg"><b>${fmt(m.dmg)}</b><span>${T("skade", "damage")}${m.dur ? ` · ${dur(m.dur)}` : ""}</span></div>
+    <div class="mr-dmg"><b>${fmt(m.dmg)}</b><span>${T("skade", "damage")}</span></div>
   </div>`;
 }
 

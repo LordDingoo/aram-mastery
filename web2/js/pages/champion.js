@@ -178,8 +178,6 @@ function drawChampTab(id, animate) {
           <section class="card rv tile-stat"><span class="kicker">${label}</span><b class="num ${cls}">${value}</b>${delta}${sub ? `<span class="hint">${sub}</span>` : ""}</section>`).join("")}</div>
         <div class="sec rv">${T("Personlige rekorder", "Personal records")}</div>
         ${recordsHTML(r, false)}
-        ${d.tracked ? `<p class="hint rv">${T(`Rerollet væk ${d.rerolledAway} ${d.rerolledAway === 1 ? "gang" : "gange"} i ${d.tracked} registrerede champ selects.`,
-          `Rerolled away ${d.rerolledAway} ${d.rerolledAway === 1 ? "time" : "times"} in ${d.tracked} tracked champ selects.`)}</p>` : ""}
       </div>
       <div class="s4 stack">
         <section class="card rv radar-card">

@@ -11,7 +11,7 @@ function renderSettings(fresh) {
     <section class="glass set-card">
       <h3>Sprog</h3>
       <div class="set-row"><span>Appens sprog</span>
-        ${seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "da")}</div>
+        ${seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "en")}</div>
     </section>
     <section class="glass set-card">
       <h3>Vindue</h3>

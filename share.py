@@ -88,7 +88,9 @@ class Share:
         while True:
             time.sleep(8)
             try:
-                if self.enabled() and self.puuid() and self.b.source.champs:
+                # Uden navn (en konto, appen kun kender fra gemte filer) sendes intet - ellers
+                # blev navnet på serveren overskrevet med et tomt.
+                if self.enabled() and self.puuid() and self.b.source.champs and (getattr(self.b.source, "me", None) or {}).get("name"):
                     with self.lock:
                         self.sync()
             except urllib.error.HTTPError as e:

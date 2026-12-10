@@ -4,6 +4,31 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "3.5.0", date: "2026-12-10",
+    da: ["Profiler, flere League-konti og fejlrapporter", [
+      "Profiler: opret en profil med brugernavn og e-mail, eller fortsæt som gæst. Med en profil følger dit brugernavn og dine konti med til en ny computer.",
+      "Flere League-konti på samme profil: hver konto, du logger ind på i League, kommer selv med. Skift mellem dem nederst i menuen, træk dem i den rækkefølge du vil, og fjern dem igen med to klik.",
+      "Appen viser altid den konto, du er logget ind på i League. Vælger du en anden, ser du dens gemte tal, og appen går selv tilbage, når en kamp starter.",
+      "Ny velkomst, når appen åbnes første gang, og når du har oprettet en profil eller er logget ind.",
+      "Rapportér en fejl: under Indstillinger → Hjælp og feedback kan du skrive direkte til udvikleren.",
+      "Privatliv og Om appen: under Indstillinger står der nu præcis, hvad appen gemmer og sender.",
+      "Engelsk er nu standardsproget. Dansk vælges under Settings → Language.",
+      "Rerolls er fjernet overalt – de findes ikke længere i ARAM.",
+      "Kampene i listerne er ryddet op: \"skade\" står ved skadetallet, og klokkeslættet står under championens navn.",
+      "Appens kode ligger nu åbent på GitHub, og appen henter sine opdateringer derfra.",
+      "Den klassiske brugerflade har ikke profiler og fejlrapport – de findes kun i den nye."]],
+    en: ["Profiles, several League accounts and bug reports", [
+      "Profiles: create a profile with a username and email, or continue as a guest. With a profile your username and your accounts follow you to a new computer.",
+      "Several League accounts on the same profile: every account you log into in League joins by itself. Switch between them at the bottom of the menu, drag them into the order you like, and remove them again with two clicks.",
+      "The app always shows the account you are logged into in League. If you pick another one you see its saved numbers, and the app goes back by itself when a game starts.",
+      "A new welcome when the app opens for the first time, and when you have created a profile or signed in.",
+      "Report a bug: under Settings → Help and feedback you can write straight to the developer.",
+      "Privacy and About: Settings now says exactly what the app saves and sends.",
+      "English is now the default language. Danish is chosen under Settings → Language.",
+      "Rerolls are removed everywhere – they no longer exist in ARAM.",
+      "The games in the lists are tidied up: \"damage\" stands next to the damage number, and the time of day is under the champion's name.",
+      "The app's code is now open on GitHub, and the app gets its updates from there.",
+      "The classic interface does not have profiles and bug reports – they are only in the new one."]] },
   { v: "3.4.2", date: "2026-12-04",
     da: ["Indstillingerne huskes", [
       "Effekter, rolig under kampen, lyd samt filtre og sortering blev glemt, hver gang appen blev lukket. Nu huskes de.",

@@ -180,8 +180,6 @@ function drawMatch(id, md) {
   let csLine = "";
   if (cs) {
     const parts = [];
-    if (cs.allowReroll) parts.push(`${cs.rerolls} reroll${cs.rerolls === 1 ? "" : "s"}`);
-    if (cs.rerolledAway && cs.rerolledAway.length) parts.push(T(`rerollede ${cs.rerolledAway.map(champName).join(", ")} væk`, `rerolled ${cs.rerolledAway.map(champName).join(", ")} away`));
     if (cs.fromBench && cs.fromBench.length) parts.push(T(`tog ${cs.fromBench.map(champName).join(", ")} fra bænken`, `took ${cs.fromBench.map(champName).join(", ")} from the bench`));
     if (cs.start && cs.start !== cs.final) parts.push(T(`startede med ${champName(cs.start)}`, `started with ${champName(cs.start)}`));
     if (parts.length) csLine = `<p class="hint rv">Champ select: ${esc(parts.join(" · "))}.</p>`;

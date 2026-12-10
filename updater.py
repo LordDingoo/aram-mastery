@@ -18,9 +18,9 @@ import threading
 import time
 import urllib.request
 
-# Offentligt repo kun med installere - selve kildekoden ligger i et privat repo, som appen
-# ikke kan læse uden login.
-RELEASES_URL = "https://api.github.com/repos/LordDingoo/aram-mastery-releases/releases/latest"
+# Appens eget repo (offentligt fra 3.5.0). Til og med 3.4.2 læste appen fra det gamle
+# "aram-mastery-releases", som derfor også fik 3.5.0, så alle kan komme videre herfra.
+RELEASES_URL = "https://api.github.com/repos/LordDingoo/aram-mastery/releases/latest"
 ASSET_RE = re.compile(r"^ARAM[ .]Mastery[ .]Setup[ .](\d+\.\d+\.\d+)\.exe$")
 INSTALLER_ARGS = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE"
 CHECK_EVERY = 30 * 60   # sekunder - så en åben app også opdager en ny version

@@ -26,6 +26,8 @@ import secrets
 import sys
 import threading
 import time
+import urllib.error
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -52,6 +54,7 @@ import insights  # noqa: E402
 import share     # noqa: E402
 import stats     # noqa: E402
 import updater   # noqa: E402
+import userprofile  # noqa: E402
 
 APP_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 WEB_DIRS = {"classic": os.path.join(APP_DIR, "web"), "new": os.path.join(APP_DIR, "web2")}
@@ -97,6 +100,9 @@ class Backend:
         self.updater = updater.Updater(core.VERSION)
         self.share = share.Share(self)
         self.friends = friends.Friends(self)
+        self.profile = userprofile.Profile(self)
+        source.account_info = self.profile.info
+        self.wake = threading.Event()
         if not self.demo:
             self.updater.check_async()
         threading.Thread(target=self.worker, daemon=True).start()
@@ -105,6 +111,9 @@ class Backend:
         while True:
             try:
                 st = self.source.poll()
+                src = self.source
+                online = "overview" in st and (not st.get("offline") or st.get("viewing"))
+                self.profile.track(getattr(src, "live_id", None) if online else None, getattr(src, "live_me", None))
                 self.track_phase(st.get("phase"))
                 self.check_mastery_ups()
                 self.check_achievements()
@@ -112,7 +121,12 @@ class Backend:
             except Exception as e:
                 self.state = {"status": f"Fejl: {e}", "connected": False}
             # Pause under kampen: kun et kig på klienten i ny og næ, så kampens slutning opdages
-            time.sleep(PAUSED_POLL_SECONDS if self.state.get("paused") else core.POLL_SECONDS)
+            self.wake.wait(PAUSED_POLL_SECONDS if self.state.get("paused") else core.POLL_SECONDS)
+            self.wake.clear()
+
+    def nudge(self):
+        """Kig på klienten med det samme (fx når man har skiftet konto)."""
+        self.wake.set()
 
     # ---- kampe og statistik
 
@@ -149,6 +163,8 @@ class Backend:
         return out
 
     def details_pending(self):
+        if getattr(self.source, "offline", False):
+            return 0                         # en anden kontos gemte data: intet hentes
         try:
             return len(self.source.details_missing()) if self.source.asset_client() else 0
         except Exception:
@@ -187,7 +203,7 @@ class Backend:
             out["mates"] = stats.teammates(games, mates)
             failed = getattr(self.source, "mates_failed", set())
             out["matesPending"] = sum(1 for m in games if str(m["id"]) not in mates and str(m["id"]) not in failed)
-            if not self.source.asset_client():
+            if not self.source.asset_client() or getattr(self.source, "offline", False):
                 out["matesPending"] = 0        # uden klienten kan resten ikke hentes lige nu
         except Exception:
             out["mates"], out["matesPending"] = [], 0
@@ -552,12 +568,14 @@ class Backend:
             "version": core.VERSION,
             "update": self.updater.public(),
             "share": self.share.public(),
+            "profile": self.profile.public(),
+            "viewing": bool(st.get("viewing")),
             "dataDir": core.DATA_DIR,
         }
 
     def public_settings(self):
         return {"buildEnabled": self.source.build_enabled, "buildMode": self.source.build_mode,
-                "onTop": self.on_top(), "gamePause": self.source.game_pause, "language": self.settings.get("language", "da"), "ui": self.ui}
+                "onTop": self.on_top(), "gamePause": self.source.game_pause, "language": self.settings.get("language", "en"), "ui": self.ui}
 
     def on_top(self):
         """Altid øverst: brugerens eget valg - ellers til for det lille klassiske vindue og fra
@@ -653,6 +671,34 @@ class Backend:
         key = (key[0], key[1], len(getattr(self.source, "owned_skin_cache", (0, []))[1]))
         self.fav_cache = (key, best)
         return best
+
+    def report_bug(self, data):
+        """Sender en fejlrapport til serveren. Med følger kun det, siden fortæller om: appens
+        version, Windows-versionen, sproget og brugernavnet (hvis man er logget ind)."""
+        text = str(data.get("text") or "").strip()
+        if len(text) < 10:
+            return {"error": "short"}
+        if self.demo:
+            return {"ok": True}
+        win = sys.getwindowsversion()
+        info = {"text": text[:4000], "contact": str(data.get("contact") or "").strip()[:200], "version": core.VERSION,
+                "ui": str(data.get("ui") or "new")[:10], "lang": self.settings.get("language", "en"),
+                "os": "Windows %d.%d.%d" % (win.major, win.minor, win.build),
+                "name": self.profile.public().get("name") or ""}
+        try:
+            self.share.call("POST", "/bug", info, timeout=15)
+            return {"ok": True}
+        except urllib.error.HTTPError as e:
+            return {"error": "limited" if e.code == 429 else "server"}
+        except Exception:
+            return {"error": "offline"}
+
+    def open_link(self, key):
+        """Åbner en af appens faste adresser i brugerens browser (aldrig en adresse fra siden)."""
+        url = LINKS.get(key)
+        if url:
+            webbrowser.open(url)
+        return {"ok": bool(url)}
 
     def apply_settings(self, data):
         if "target_level" in data:
@@ -829,12 +875,26 @@ def make_handler(backend):
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(length) if length else b""
-            if self.path not in ("/api/settings", "/api/update", "/api/update-check", "/api/friends") \
+            if self.path not in ("/api/settings", "/api/update", "/api/update-check", "/api/friends", "/api/profile",
+                                 "/api/bug", "/api/open") \
                     or self.headers.get("X-Token") != backend.token:
                 return self.send(b"forbidden", "text/plain", code=403)
             if self.path == "/api/friends":
                 try:
                     return self.json(backend.friends.action(json.loads(body or b"{}")))
+                except Exception as e:
+                    return self.send(str(e).encode(), "text/plain", code=400)
+            if self.path == "/api/profile":
+                try:
+                    out = backend.profile.action(json.loads(body or b"{}"))
+                    backend.state = dict(backend.state, profile=out["profile"])
+                    return self.json(out)
+                except Exception as e:
+                    return self.send(str(e).encode(), "text/plain", code=400)
+            if self.path in ("/api/bug", "/api/open"):
+                try:
+                    data = json.loads(body or b"{}")
+                    return self.json(backend.report_bug(data) if self.path == "/api/bug" else backend.open_link(data.get("link")))
                 except Exception as e:
                     return self.send(str(e).encode(), "text/plain", code=400)
             if self.path == "/api/update-check":
@@ -855,6 +915,13 @@ def make_handler(backend):
 # ---------------------------------------------------------------- kun én app ad gangen
 
 MUTEX_NAME = "Local\\ARAMMasteryApp"
+
+# Adresser, appen selv må åbne i browseren (se Backend.open_link).
+LINKS = {
+    "source": "https://github.com/LordDingoo/aram-mastery",
+    "privacy": "https://github.com/LordDingoo/aram-mastery/blob/main/PRIVACY.md",
+    "releases": "https://github.com/LordDingoo/aram-mastery/releases",
+}
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.CreateMutexW.restype = ctypes.c_void_p
 _kernel32.CloseHandle.argtypes = [ctypes.c_void_p]

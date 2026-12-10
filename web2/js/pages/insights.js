@@ -84,15 +84,12 @@ function duosHTML(list) {
 
 function rerollHTML(d) {
   const r = d.rerolls;
-  if (!r) return `<section class="card rv"><p class="muted">${T("Reroll- og bænk-statistik er utilgængelig endnu. Klienten gemmer ikke rerolls, så appen registrerer dem selv under champ select fra nu af.",
-    "Reroll and bench statistics are not available yet. The client does not save rerolls, so the app tracks them itself during champ select from now on.")}</p></section>`;
+  if (!r) return `<section class="card rv"><p class="muted">${T("Bænk-statistik er utilgængelig endnu. Klienten gemmer ikke bænk-valg, så appen registrerer dem selv under champ select fra nu af.",
+    "Bench statistics are not available yet. The client does not save bench picks, so the app tracks them itself during champ select from now on.")}</p></section>`;
   const list = arr => arr.length ? arr.map(x => `<span class="chip" data-champ="${x.champ}"><img src="${icon(x.champ)}" alt="">${esc(champName(x.champ))} <b>${x.count}</b></span>`).join("") : `<span class="muted">${T("Ingen endnu", "None yet")}</span>`;
   const cell = (label, v) => `<div class="mini-stat"><span class="kicker">${label}</span><b class="num">${v}</b></div>`;
   return `<section class="card rv">
-    <div class="mini-stats">${cell(T("Champ selects registreret", "Champ selects tracked"), r.champSelects)}${cell(T("Rerolls brugt", "Rerolls used"), r.withRerolls ? r.used : "–")}
-      ${cell(T("Rerolls pr. kamp", "Rerolls per game"), r.avg == null ? "–" : dec(r.avg, 1))}${cell(T("Valgt fra bænken", "Taken from the bench"), r.fromBenchCount)}</div>
-    ${r.withRerolls ? "" : `<p class="hint">${T("Ingen af de registrerede champ selects tillod rerolls (fx ARAM: Mayhem), så gennemsnittet er utilgængeligt.", "None of the tracked champ selects allowed rerolls (e.g. ARAM: Mayhem), so the average is unavailable.")}</p>`}
-    <div class="chip-label">${T("Oftest rerollet væk", "Most often rerolled away")}</div><div class="chips">${list(r.topRerolledAway)}</div>
+    <div class="mini-stats">${cell(T("Champ selects registreret", "Champ selects tracked"), r.champSelects)}${cell(T("Valgt fra bænken", "Taken from the bench"), r.fromBenchCount)}</div>
     <div class="chip-label">${T("Oftest taget fra bænken", "Most often taken from the bench")}</div><div class="chips">${list(r.topFromBench)}</div>
   </section>`;
 }
@@ -236,7 +233,7 @@ function drawInsights(d, first) {
     </div>
     <div class="grid12">
       <div class="s6 stack"><div class="sec rv">${T("Spillet med", "Played with")}</div>${duosHTML(d.mates)}<div id="mates-box">${matesHTML(d)}</div></div>
-      <div class="s6 stack"><div class="sec rv">${T("Rerolls og bænken", "Rerolls and the bench")}</div>${rerollHTML(d)}</div>
+      <div class="s6 stack"><div class="sec rv">${T("Bænken", "The bench")}</div>${rerollHTML(d)}</div>
     </div>`, first);
   bindSeg("when-pick", v => { insWhen = v; $("#when").innerHTML = whenHTML(ins); });
   drawScoreChart(d);

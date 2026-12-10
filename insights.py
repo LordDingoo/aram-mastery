@@ -56,7 +56,6 @@ ACH_EN = {
     "classic": ("Classic", "Play {n} games of classic ARAM."),
     "marathon": ("Marathon", "Play a game longer than {n} minutes."),
     "daily": ("Daily Dose", "Play {n} ARAM games in one day."),
-    "rerolls": ("Dice Roller", "Use {n} rerolls in total."),
     "bench": ("Lord of the Bench", "Take {n} champions from the bench."),
 }
 CATEGORY_EN = {"Kamp": "Combat", "Skade": "Damage", "Sejre": "Wins"}

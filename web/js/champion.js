@@ -102,13 +102,10 @@ function drawChampTab() {
     ["Gns. varighed", dur(s.avgDur), `${longDur(s.totalDur)} i alt`, ""],
     ["Penta / quadra", `${s.pentas} / ${s.quadras}`, `${s.triples} triple kills`, ""],
   ];
-  let reroll = "";
-  if (d.tracked) reroll = `<p class="muted small">Rerollet væk ${d.rerolledAway} ${d.rerolledAway === 1 ? "gang" : "gange"} i ${d.tracked} registrerede champ selects.</p>`;
   box.innerHTML = `<div class="stats three">${stats.map(([label, value, sub, cls], i) => `
       <div class="glass stat" style="--i:${i}"><small>${label}</small><b class="${cls}">${value}</b>${sub ? `<span>${sub}</span>` : ""}</div>`).join("")}</div>
     <div class="section-title">Personlige rekorder</div>
-    ${recordsHTML(r, false)}
-    ${reroll}`;
+    ${recordsHTML(r, false)}`;
 }
 
 function drawChart() {

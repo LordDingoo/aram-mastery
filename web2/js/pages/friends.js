@@ -10,6 +10,7 @@ let frMetric = "done", frQ = "", frData = null, frMsg = "";
 function shareNotice() {
   const sh = S.share;
   if (!sh || sh.notice || !sh.enabled || S.demo || !S.connected || $("#share-note")) return;
+  if (!S.profile || !S.profile.mode) return;          // først når velkomsten er overstået
   const el = document.createElement("div");
   el.id = "share-note";
   el.innerHTML = `<div class="share-note" role="status"><div class="share-ic">${svg("friends")}</div>

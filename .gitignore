@@ -13,3 +13,6 @@ __pycache__/
 
 # Gamle versioner (git-historikken erstatter dem)
 backup/
+
+# Serveren ligger i sit eget private repo (aram-mastery-server)
+server/

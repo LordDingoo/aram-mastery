@@ -1,0 +1,43 @@
+ARAM Mastery - Source-available license
+
+Copyright (c) 2026 LordDingoo. All rights reserved.
+
+The source code of ARAM Mastery is published so that anyone can read it and
+verify what the app does.
+
+You may:
+
+  1. Read and study the source code.
+  2. Download, build and run the app for your own personal, non-commercial use.
+  3. Make changes for your own personal use on your own computer.
+
+You may not, without prior written permission from the copyright holder:
+
+  1. Redistribute the source code or builds of it, in original or modified
+     form, whether for free or for payment.
+  2. Publish, release or host a modified version or a derived app.
+  3. Sell the app, charge for access to it, or use it in a commercial product
+     or service.
+  4. Remove or change this license, the copyright notice or the Riot Games
+     notice below.
+
+Suggestions and fixes sent to the project (for example as issues or pull
+requests) may be used in the app by the copyright holder without restriction.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Third-party material
+
+ARAM Mastery isn't endorsed by Riot Games and doesn't reflect the views or
+opinions of Riot Games or anyone officially involved in producing or managing
+Riot Games properties. Riot Games, and all associated properties are trademarks
+or registered trademarks of Riot Games, Inc. The mastery crest, champion images
+and other game assets belong to Riot Games and are not covered by this license.
+
+The typeface Cinzel is licensed under the SIL Open Font License; see
+web/fonts/OFL-cinzel.txt.

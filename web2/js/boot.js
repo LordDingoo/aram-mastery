@@ -12,7 +12,7 @@ async function poll() {
       if (S.connected && !Object.keys(STATIC.roles).length) loadStatic();
       render();
       if (document.body.classList.contains("booting") && (S.connected || performance.now() - bootAt > 5000)) {
-        setTimeout(() => document.body.classList.remove("booting"), Math.max(0, (DEV.has("noboot") ? 0 : 1250) - (performance.now() - bootAt)));
+        setTimeout(() => { document.body.classList.remove("booting"); profileGate(); }, Math.max(0, (DEV.has("noboot") ? 0 : 1250) - (performance.now() - bootAt)));
       }
     }
   } catch {}
@@ -39,3 +39,6 @@ if (DEV.has("cel")) setTimeout(() => S && testCelebrate(+DEV.get("cel"), +DEV.ge
 if (DEV.has("wave")) setTimeout(() => window.testWave(+DEV.get("wave")), 1800);
 if (DEV.has("measure")) setTimeout(() => { document.body.dataset.measure = `scroll=${view.scrollHeight} client=${view.clientHeight} inner=${innerWidth}x${innerHeight}`; }, 3500);
 if (DEV.has("palette")) setTimeout(openPalette, 1500);
+if (DEV.has("acct")) setTimeout(openAccounts, 1500);          // kontolisten nederst i menuen
+if (DEV.has("hero")) setTimeout(() => showHero(DEV.get("hero") || "new"), 1500);              // den store velkomst
+if (DEV.has("welcome")) setTimeout(() => { openWelcome(true, DEV.get("welcome") || "signup"); if (wel.mode === "verify") { wel.values.email = "dingo@example.com"; drawWelcome(); } }, 1500);

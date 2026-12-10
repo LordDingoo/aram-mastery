@@ -422,8 +422,6 @@ ACH_DEFS = [
      lambda g, x: _per_day(g)),
 
     # ---- Champ select (kun data appen selv har registreret)
-    ("rerolls", "Champ select", "Terningkaster", "cards", "Brug {n} rerolls i alt.", [10, 50, 100, 250, 500],
-     lambda g, x: _cumulative(x["selects"], lambda r: r.get("rerolls", 0))),
     ("bench", "Champ select", "Bænkens herre", "laurel", "Tag {n} champions fra bænken.", [5, 25, 50, 100, 250],
      lambda g, x: _cumulative(x["selects"], lambda r: len(r.get("fromBench", [])))),
 ]

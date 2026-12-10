@@ -22,7 +22,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "3.4.2"
+VERSION = "3.5.0"
 APP_NAME = "ARAM Mastery"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
@@ -518,6 +518,9 @@ class LiveSource:
         self.builder = BuildMaker()
         self.build = None            # {"champ", "key", "items", "sent"}
         self.profiles = {}           # champ id -> (roles, damageType)
+        self.view_puuid = None       # en anden konto end den, League er logget ind på, vises
+        self.account_info = None     # funktion: puuid -> {name, tag, icon, level} (fra profilen)
+        self.live_id = self.live_me = None   # den konto League er logget ind på
 
     def connect(self):
         for creds in find_credentials():
@@ -535,7 +538,36 @@ class LiveSource:
         self.mastery_time = 0
         self.puuid = None   # hentes igen - man kan have skiftet konto
         self.offline = False
+        self.view_puuid = None       # League er startet: vis altid den konto, man er logget ind på
+        self.live_id = self.live_me = None
         return True
+
+    # ---- en anden konto end den, League er logget ind på
+    #
+    # Profilen kan have flere League-konti. Vælger man en anden end den, klienten er logget
+    # ind på (eller er League lukket), vises kontoens gemte data, præcis som uden klienten.
+    # Så snart man går i champ select eller i kamp, vises den rigtige konto igen.
+
+    def set_view(self, puuid):
+        self.view_puuid = puuid
+        self.offline = False                 # indlæs den valgte kontos gemte data forfra
+        if puuid is None and isinstance(self.lcu, LCU):
+            self.puuid = None                # tilbage til klientens konto: hent den igen
+            self.mastery_time = self.match_time = 0
+
+    def live_puuid(self):
+        """Den konto klienten er logget ind på (None, hvis ingen er logget ind endnu)."""
+        if not self.live_id:
+            try:
+                self.remember_live(self.lcu.get("/lol-summoner/v1/current-summoner"))
+            except Exception:
+                return None
+        return self.live_id
+
+    def remember_live(self, who):
+        self.live_id = who["puuid"]
+        self.live_me = {"name": who.get("gameName") or who.get("displayName") or "", "tag": who.get("tagLine") or "",
+                        "level": who.get("summonerLevel", 0), "icon": who.get("profileIconId", 0)}
 
     def set_champions(self, summary):
         # id'er fra 10000+ er specialtilstands-varianter (fx 60001 = Annie igen).
@@ -553,7 +585,7 @@ class LiveSource:
     def offline_state(self):
         if not getattr(self, "offline", False):
             settings = load_settings()
-            puuid = known_puuid(settings)
+            puuid = self.view_puuid or known_puuid(settings)
             if not puuid:
                 return None
             summary = load_json(os.path.join(DATA_DIR, "champions.json"))
@@ -568,7 +600,8 @@ class LiveSource:
                 save_json(os.path.join(DATA_DIR, "champions.json"), summary)
             self.set_champions(summary)
             self.puuid = puuid
-            self.me = settings.get("me") if settings.get("last_puuid") == puuid else None
+            self.me = (self.account_info(puuid) if self.account_info else None) \
+                or (settings.get("me") if settings.get("last_puuid") == puuid else None)
             snap = load_json(os.path.join(DATA_DIR, f"mastery_{puuid}.json"))
             if snap:
                 self.mastery = {int(k): v for k, v in snap.get("mastery", {}).items()}
@@ -618,9 +651,8 @@ class LiveSource:
             self.fixes = load_json(FIXES_FILE)
         if not getattr(self, "puuid", None):
             who = self.lcu.get("/lol-summoner/v1/current-summoner")
-            self.puuid = who["puuid"]
-            self.me = {"name": who.get("gameName") or who.get("displayName") or "", "tag": who.get("tagLine") or "",
-                       "level": who.get("summonerLevel", 0), "icon": who.get("profileIconId", 0)}
+            self.remember_live(who)
+            self.puuid, self.me = self.live_id, dict(self.live_me)
             update_settings(last_puuid=self.puuid, me=self.me)
         updates = []
         try:
@@ -741,7 +773,17 @@ class LiveSource:
             phase = self.lcu.get("/lol-gameflow/v1/gameflow-phase")
         except Exception:
             self.lcu = None
+            self.live_id = self.live_me = None
             return self.offline_state() or {"status": "Mistede forbindelsen til klienten - prøver igen..."}
+
+        if self.view_puuid:
+            if phase == "ChampSelect" or phase in IN_GAME or self.view_puuid == self.live_puuid():
+                self.set_view(None)
+            else:
+                state = self.offline_state()
+                if state:
+                    return dict(state, viewing=True, status="Viser gemte data for en anden konto")
+                self.set_view(None)
 
         # Hent mastery med det samme når fasen skifter (fx når kampen slutter), i stedet
         # for at vente på næste faste opdatering.
@@ -1017,11 +1059,16 @@ class LiveSource:
     def owned_skin_ids(self):
         """Alle skins man ejer (id'er). Hentes højst hvert 10. minut og gemmes på disken,
         så de også kendes uden klienten."""
+        puuid = getattr(self, "puuid", None)
         cache = getattr(self, "owned_skin_cache", None)
+        if cache and cache[2] != puuid:
+            cache = None                     # en anden konto
         if cache and time.time() - cache[0] < 600:
             return cache[1]
-        path = os.path.join(DATA_DIR, f"ownedskins_{getattr(self, 'puuid', None)}.json")
+        path = os.path.join(DATA_DIR, f"ownedskins_{puuid}.json")
         try:
+            if getattr(self, "offline", False):
+                raise LookupError            # gemte data: klienten kan være logget ind på en anden konto
             sid = self.lcu.get("/lol-summoner/v1/current-summoner")["summonerId"]
             rows = self.lcu.get(f"/lol-champions/v1/inventories/{sid}/skins-minimal")
             ids = sorted(sk["id"] for sk in rows if not sk.get("isBase") and not sk.get("disabled")
@@ -1030,7 +1077,7 @@ class LiveSource:
                 save_json(path, {"ids": ids})
         except Exception:
             ids = cache[1] if cache else load_json(path).get("ids", [])
-        self.owned_skin_cache = (time.time(), ids)
+        self.owned_skin_cache = (time.time(), ids, puuid)
         return ids
 
     def owned_skins(self):

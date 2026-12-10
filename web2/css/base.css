@@ -273,6 +273,8 @@ h3::before { content: ""; width: 7px; height: 7px; transform: rotate(45deg); bac
 .field svg { width: 15px; height: 15px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; flex: none; }
 .field input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--ink); font-weight: 600; user-select: text; }
 .field input::placeholder { color: var(--faint); }
+/* Udfyldt af browserens forslag: behold den mørke baggrund og den lyse tekst. */
+.field input:-webkit-autofill, .field input:-webkit-autofill:hover, .field input:-webkit-autofill:focus, .field input:-webkit-autofill:active { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); -webkit-background-clip: text; background-clip: text; box-shadow: none; transition: background-color 600000s 0s, color 600000s 0s; }
 .select { height: 37px; padding: 0 30px 0 13px; border-radius: 12px; background: rgba(0, 0, 0, .34) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%23dcbb72' stroke-width='1.8' stroke-linecap='round'/></svg>") no-repeat right 11px center; border: 1px solid var(--line); outline: 0; font-weight: 700; font-size: 12px; color: var(--ink); appearance: none; cursor: pointer; }
 .select option { background: #0d1322; color: var(--ink); }
 
@@ -342,7 +344,7 @@ h3::before { content: ""; width: 7px; height: 7px; transform: rotate(45deg); bac
 
 /* ---------------------------------------------------------------- tooltip, notifikationer, søgning */
 
-#tooltip { position: fixed; z-index: 90; left: 0; top: 0; max-width: 300px; padding: 9px 12px; border-radius: 11px; background: rgba(7, 10, 19, .96); border: 1px solid var(--line-gold); box-shadow: 0 16px 40px rgba(0, 0, 0, .6), 0 0 26px rgba(220, 187, 114, .1); font-size: 12px; line-height: 1.45; color: var(--text); pointer-events: none; opacity: 0; transform: translateY(4px) scale(.97); transition: opacity .14s, transform .14s; }
+#tooltip { position: fixed; z-index: 99; left: 0; top: 0; max-width: 300px; padding: 9px 12px; border-radius: 11px; background: rgba(7, 10, 19, .96); border: 1px solid var(--line-gold); box-shadow: 0 16px 40px rgba(0, 0, 0, .6), 0 0 26px rgba(220, 187, 114, .1); font-size: 12px; line-height: 1.45; color: var(--text); pointer-events: none; opacity: 0; transform: translateY(4px) scale(.97); transition: opacity .14s, transform .14s; }
 #tooltip.show { opacity: 1; transform: none; }
 #tooltip b { color: var(--gold-hi); }
 #tooltip .tt-k { color: var(--muted); }

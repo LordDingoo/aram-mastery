@@ -172,18 +172,13 @@ function recordsHTML(r, withChamp) {
 function aramStatsHTML(d) {
   const r = d.rerolls;
   const since = d.firstGame ? `Statistikken bygger på ${fmt(d.summary.games)} gemte kampe siden ${shortDate(d.firstGame)} med ${d.champions} forskellige champions.` : "";
-  if (!r) return `<p class="muted">${since}</p><p class="muted">Reroll- og bænk-statistik er utilgængelig endnu. Klienten gemmer ikke rerolls,
-    så appen registrerer dem selv under champ select fra nu af.</p>`;
+  if (!r) return `<p class="muted">${since}</p><p class="muted">Bænk-statistik er utilgængelig endnu. Klienten gemmer ikke bænk-valg, så appen registrerer dem selv under champ select fra nu af.</p>`;
   const list = arr => arr.length ? arr.map(x => `<span class="chip" data-champ="${x.champ}"><img src="${icon(x.champ)}" alt="">${esc(champName(x.champ))} <b>${x.count}</b></span>`).join("") : `<span class="muted">Ingen endnu</span>`;
   return `<p class="muted">${since}</p>
     <div class="recs">
       <div class="rec"><div><small>Champ selects registreret</small><b>${r.champSelects}</b></div></div>
-      <div class="rec"><div><small>Rerolls brugt</small><b>${r.withRerolls ? r.used : "–"}</b></div></div>
-      <div class="rec"><div><small>Rerolls pr. kamp</small><b>${r.avg == null ? "–" : dec(r.avg, 1)}</b></div></div>
       <div class="rec"><div><small>Valgt fra bænken</small><b>${r.fromBenchCount}</b></div></div>
     </div>
-    ${r.withRerolls ? "" : `<p class="muted small">Ingen af de registrerede champ selects tillod rerolls (fx ARAM: Mayhem), så gennemsnittet er utilgængeligt.</p>`}
-    <div class="chip-label">Oftest rerollet væk</div><div class="chips">${list(r.topRerolledAway)}</div>
     <div class="chip-label">Oftest taget fra bænken</div><div class="chips">${list(r.topFromBench)}</div>`;
 }
 

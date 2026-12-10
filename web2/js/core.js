@@ -11,7 +11,7 @@ const view = $("#view");
 
 let S = null;                     // seneste tilstand fra serveren
 let STATIC = { roles: {}, titles: {} };
-let LANG = "da";
+let LANG = "en";
 let lastJson = "";
 let current = "";                 // hvilken visning der er tegnet
 const PAGES = {};                 // navn -> { title(), render(fresh, arg) }
@@ -51,9 +51,11 @@ const favSkin = id => ((S && S.favorites) || {})[id];
 const rolesOf = id => STATIC.roles[id] || [];
 
 const p2 = n => String(n).padStart(2, "0");
-const dateText = ms => { const d = new Date(ms); return `${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+// Klokkeslæt: 24 timer på dansk, am/pm på engelsk
+const clockTime = d => (LANG === "en" ? `${d.getHours() % 12 || 12}:${p2(d.getMinutes())} ${d.getHours() < 12 ? "AM" : "PM"}` : `${p2(d.getHours())}:${p2(d.getMinutes())}`);
+const dateText = ms => { const d = new Date(ms); return `${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${d.getFullYear()} ${clockTime(d)}`; };
 const shortDate = ms => { const d = new Date(ms); return `${p2(d.getDate())}-${p2(d.getMonth() + 1)}-${d.getFullYear()}`; };
-const timeText = ms => { const d = new Date(ms); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const timeText = ms => clockTime(new Date(ms));
 const dur = s => `${Math.floor(s / 60)}:${p2(Math.round(s % 60))}`;
 const longDur = s => { const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} ${T("t", "h")} ${m % 60} min` : `${m} min`; };
 const kdaOf = m => (m.k + m.a) / Math.max(m.d, 1);
@@ -222,7 +224,7 @@ document.addEventListener("click", e => {
   const ctl = e.target.closest("button, a, input, select, label, summary");
   if (ctl) { if (ctl.dataset.go) setTab(ctl.dataset.go); return; }
   const hit = e.target.closest("[data-match], [data-champ], [data-friend], [data-go]");
-  if (!hit) { if (e.target.closest("#me")) setTab("achievements"); return; }
+  if (!hit) { if (e.target.closest("#me")) toggleAccounts(); return; }
   if (hit.dataset.match) openMatch(+hit.dataset.match);
   else if (hit.dataset.friend) { hideTooltip(); go(`friend/${hit.dataset.friend}`); }
   else if (hit.dataset.champ) openChamp(+hit.dataset.champ);
@@ -294,19 +296,21 @@ function updateShell() {
   const tg = $("#target");
   if (tg.textContent !== String(S.target || 10)) { tg.textContent = S.target || 10; tg.classList.remove("bump"); void tg.offsetWidth; tg.classList.add("bump"); }
   // Mig
-  const me = S.me, rank = S.rank, key = JSON.stringify([me, rank && rank.index, LANG]);
+  const me = S.me, rank = S.rank, key = JSON.stringify([me, rank && rank.index, LANG, S.viewing, activeAccount(), (S.profile || {}).live]);
   const box = $("#me");
   if (box.dataset.key !== key) {
     box.dataset.key = key;
     box.hidden = !S.connected;
-    box.innerHTML = `<div class="me-av">${me && me.icon ? `<img src="/img/profile/${me.icon}" alt="">` : `<img src="img/logo.png" alt="" style="border:0;object-fit:contain">`}${me && me.level ? `<em>${me.level}</em>` : ""}</div>
-      <div class="me-text"><b>${esc(me ? me.name : T("Ukendt spiller", "Unknown player"))}</b><span>${rank ? esc(T(rank.name, rank.nameEn)) : ""}</span></div>`;
+    box.innerHTML = meCardHTML();
   }
+  drawAccounts();
+  updateViewing();
   return true;
 }
 
 function statusText() {
   if (!S.connected) return /^Fejl/.test(S.status || "") ? S.status : T("Venter på League-klienten…", "Waiting for the League client…");
+  if (S.viewing) return T(`Viser ${acctName(activeAccount())} · gemte data`, `Showing ${acctName(activeAccount())} · saved data`);
   if (!S.clientOnline) return T("League er lukket · gemte data", "League is closed · saved data");
   const demo = S.demo ? " · demo" : "";
   const map = {
@@ -335,6 +339,7 @@ function render() {
   if (!updateShell()) return;
   showToasts();
   checkCelebrations();
+  profileGate();
   shareNotice();
 
   const o = route.over;
@@ -398,7 +403,7 @@ document.addEventListener("mouseout", e => {
 document.addEventListener("mousemove", e => { if (tip.classList.contains("show")) moveTooltip(e); });
 
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && route.over && !$("#celebrate") && $("#palette").hidden) goBack();
+  if (e.key === "Escape" && route.over && !$("#celebrate") && !$("#welcome") && $("#palette").hidden) goBack();
 });
 
 // ---------------------------------------------------------------- top-knapper
