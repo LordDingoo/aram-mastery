@@ -8,6 +8,7 @@ seneste session. Rene funktioner - intet gemmes.
 import math
 import time
 
+import riftdata
 import scoredata
 from stats import chrono, kda
 
@@ -58,14 +59,34 @@ ACH_EN = {
     "daily": ("Daily Dose", "Play {n} ARAM games in one day."),
     "bench": ("Lord of the Bench", "Take {n} champions from the bench."),
 }
-CATEGORY_EN = {"Kamp": "Combat", "Skade": "Damage", "Sejre": "Wins"}
+RIFT_ACH_EN = {
+    "wins": ("Victor", "Win {n} games on Summoner's Rift."),
+    "games": ("Veteran", "Play {n} games on Summoner's Rift."),
+    "hours": ("Time Thief", "Play {n} hours on Summoner's Rift."),
+    "jack": ("Jack of All Trades", "Play {n} different champions on Summoner's Rift."),
+    "specialist": ("Specialist", "Play {n} games with one champion."),
+    "daily": ("Daily Dose", "Play {n} games in one day."),
+    "cs_game": ("Farmhand", "Get {n} minions in one game."),
+    "cs_min": ("Farming Machine", "Get {n} minions per minute in a game."),
+    "cs_total": ("Harvest", "Get {n} minions in total."),
+    "vision_game": ("All-Seeing", "Get a vision score of {n} in one game."),
+    "vision_total": ("Lighthouse", "Get a vision score of {n} in total."),
+    "objectives": ("Dragon Slayer", "Deal {n} damage to objectives in one game."),
+    "turrets": ("Siege Engine", "Deal {n} damage to turrets in one game."),
+    "ranked": ("Climber", "Win {n} ranked games."),
+    "flexible": ("Fills In", "Win games in {n} different roles."),
+    "role_top": ("Island King", "Win {n} games in top."), "role_jungle": ("Lord of the Jungle", "Win {n} games in the jungle."),
+    "role_mid": ("Centre of the Map", "Win {n} games in mid."), "role_bot": ("The Carry", "Win {n} games in bot."),
+    "role_support": ("Guardian Angel", "Win {n} games as support."),
+}
+CATEGORY_EN = {"Roller": "Roles", "Kamp": "Combat", "Skade": "Damage", "Sejre": "Wins"}
 SINGULAR_EN = {"games": "game", "champions": "champion", "pentakills": "pentakill", "quadra kills": "quadra kill",
                "triple kills": "triple kill", "double kills": "double kill", "kills": "kill", "assists": "assist",
-               "rerolls": "reroll", "skins": "skin", "hours": "hour", "minutes": "minute", "losses": "loss"}
+               "rerolls": "reroll", "skins": "skin", "hours": "hour", "minutes": "minute", "losses": "loss", "different roles": "role"}
 
 
-def describe_en(aid, n):
-    desc = ACH_EN.get(aid, ("", ""))[1]
+def describe_en(aid, n, names=None):
+    desc = (names or ACH_EN).get(aid, ("", ""))[1]
     if n == 1:
         for plural, single in SINGULAR_EN.items():
             desc = desc.replace("{n} " + plural, "{n} " + single)
@@ -78,12 +99,13 @@ def describe_en(aid, n):
     return desc.replace("{n}", text)
 
 
-def with_english(achievements):
+def with_english(achievements, kind="aram"):
     """Tilføjer nameEn/descriptionEn/categoryEn til listen fra stats.update_achievements."""
+    names = {**ACH_EN, **RIFT_ACH_EN} if kind == "sr" else ACH_EN
     for a in achievements:
         n = a["next"] if a["next"] is not None else a["tiers"][-1]
-        a["nameEn"] = ACH_EN.get(a["id"], (a["name"],))[0]
-        a["descriptionEn"] = describe_en(a["id"], n) or a["description"]
+        a["nameEn"] = names.get(a["id"], (a["name"],))[0]
+        a["descriptionEn"] = describe_en(a["id"], n, names) or a["description"]
         a["categoryEn"] = CATEGORY_EN.get(a["category"], a["category"])
     return achievements
 
@@ -92,6 +114,54 @@ def with_english(achievements):
 
 # Hvad der svarer til "fuldt udslag" på radaren (pr. 10 minutter / pr. minut i ARAM).
 RADAR_REF = {"kills": 9.0, "assists": 22.0, "deaths": 8.0, "dmg": 2600.0, "taken": 2800.0, "heal": 900.0}
+
+
+# På Rift er minions og vision vigtigere end heal og skade taget. "Fuldt udslag" er omtrent det,
+# de bedste 5 % af spillerne når i rigtige kampe.
+RIFT_RADAR_REF = {"kills": 4.6, "assists": 6.6, "deaths": 4.3, "dmg": 1300.0, "cs": 8.8, "vision": 2.3}
+
+
+def rift_radar(games):
+    """Som radar(), men med minions og vision i stedet for skade taget og heal."""
+    mins = sum(m["dur"] for m in games) / 60
+    if not games or mins <= 0:
+        return None
+    rate = lambda key, per=1: per * sum(m.get(key, 0) or 0 for m in games) / mins
+    raw = {"kills": rate("k", 10), "assists": rate("a", 10), "deaths": rate("d", 10), "dmg": rate("dmg"),
+           "cs": rate("cs"), "vision": rate("vision")}
+    axes = {k: round(max(.04, min(1.0, raw[k] / RIFT_RADAR_REF[k])), 3) for k in ("kills", "dmg", "assists", "cs", "vision")}
+    axes["survival"] = round(max(.04, min(1.0, 1.15 - raw["deaths"] / RIFT_RADAR_REF["deaths"])), 3)
+    return {"axes": axes, "raw": {k: round(v, 2 if k in ("cs", "vision") else 1) for k, v in raw.items()}, "games": len(games)}
+
+
+def rift_summary(games):
+    """Det, der kun findes på Rift: tal pr. rolle og pr. kø, minions og vision pr. minut."""
+    rows = [m for m in games if m.get("dur")]
+    if not rows:
+        return None
+
+    def part(g):
+        mins = sum(m["dur"] for m in g) / 60
+        champs = {}
+        for m in g:
+            c = champs.setdefault(m["champ"], [0, 0])
+            c[0] += 1
+            c[1] += int(bool(m["win"]))
+        wins = sum(1 for m in g if m["win"])
+        return {"games": len(g), "wins": wins, "winrate": wins / len(g),
+                "kda": (sum(m["k"] for m in g) + sum(m["a"] for m in g)) / max(sum(m["d"] for m in g), 1),
+                "csMin": sum(m.get("cs", 0) for m in g) / mins, "visionMin": sum(m.get("vision", 0) for m in g) / mins,
+                "goldMin": sum(m.get("gold", 0) for m in g) / mins, "dmgMin": sum(m["dmg"] for m in g) / mins,
+                "champs": [{"champ": c, "games": n, "wins": w} for c, (n, w) in
+                           sorted(champs.items(), key=lambda kv: (-kv[1][0], -kv[1][1]))[:3]]}
+
+    roles = {pos: part(g) for pos in riftdata.ROLES if (g := [m for m in rows if m.get("pos") == pos])}
+    queues = {q: part([m for m in rows if m["mode"] == q]) for q in {m["mode"] for m in rows}}
+    best = lambda f: max(rows, key=f)
+    cs, vision = best(lambda m: m.get("cs", 0) / m["dur"]), best(lambda m: m.get("vision", 0))
+    brief = lambda m, v: {"id": m["id"], "champ": m["champ"], "time": m["time"], "k": m["k"], "d": m["d"], "a": m["a"], "value": v}
+    return {**part(rows), "roles": roles, "queues": queues,
+            "bestCs": brief(cs, round(cs.get("cs", 0) / cs["dur"] * 60, 1)), "bestVision": brief(vision, vision.get("vision", 0))}
 
 
 def radar(games):
@@ -118,13 +188,17 @@ def radar(games):
     return {"axes": axes, "raw": {k: round(v, 1) for k, v in raw.items()}, "games": len(games)}
 
 
+def spider(games, kind="aram"):
+    return rift_radar(games) if kind == "sr" else radar(games)
+
+
 # ---------------------------------------------------------------- overblik
 
 def _day(ms):
     return time.strftime("%Y-%m-%d", time.localtime(ms / 1000))
 
 
-def insights(games, now_ms=None, item_names=None):
+def insights(games, now_ms=None, item_names=None, kind="aram"):
     now_ms = now_ms or int(time.time() * 1000)
     rows = chrono(games)
     if not rows:
@@ -171,7 +245,7 @@ def insights(games, now_ms=None, item_names=None):
               for k in ("k", "d", "a", "dmg", "taken", "heal", "gold", "dur", "double", "triple", "quadra", "penta")}
     return {
         "days": days, "hours": hours, "weekdays": weekdays, "modes": modes, "form": form,
-        "radar": radar(rows), "radarRecent": radar(rows[-20:]),
+        "radar": spider(rows, kind), "radarRecent": spider(rows[-20:], kind),
         "items": [{"id": i, "name": names.get(i, ""), "games": g, "wins": w} for i, (g, w) in top_items],
         "today": {"games": today[0], "wins": today[1]},
         "session": {"games": len(session), "wins": sum(1 for m in session if m["win"]),
@@ -240,14 +314,57 @@ WEIGHTS = {     # klasse -> kategoriens vægt (summen er 1)
     "tank": {"combat": .25, "teamplay": .30, "survival": .13, "frontline": .27, "objectives": .05},
     "support": {"combat": .22, "teamplay": .50, "survival": .15, "frontline": .08, "objectives": .05},
 }
-_STAT = {s: i for i, s in enumerate(scoredata.STATS)}
 
 
 def _values(p, team_kills):
     return {"dmg": p.get("dmg", 0) or 0, "dpg": (p.get("dmg", 0) or 0) / max(p.get("gold", 0) or 0, 1),
             "k": p["k"], "kda": (p["k"] + p["a"]) / max(p["d"], 1), "kp": (p["k"] + p["a"]) / max(team_kills, 1),
             "cc": p.get("cc", 0) or 0, "heal": p.get("heal", 0) or 0, "d": p["d"],
-            "mit": p.get("mit", 0) or 0, "turret": p.get("turret", 0) or 0}
+            "mit": p.get("mit", 0) or 0, "turret": p.get("turret", 0) or 0,
+            "obj": p.get("obj", 0) or 0, "cs": p.get("cs", 0) or 0, "vision": p.get("vision", 0) or 0}
+
+
+# ---- Summoner's Rift
+#
+# Samme opskrift, men det forventede afhænger af rollen (riftdata.py, målt på rigtige kampe), og
+# minions, vision og skade på drager/baron tæller med. Vægtene er valgt pr. rolle: en support
+# bedømmes mest på holdspil og vision, en jungler på deltagelse og objectives.
+RIFT_STATS = ("dmg", "dpg", "k", "kda", "kp", "cc", "heal", "d", "mit", "turret", "obj", "cs", "vision")
+RIFT_CATEGORIES = {
+    "combat": CATEGORIES["combat"],
+    "teamplay": (("kp", .65), ("cc", .25), ("heal", .10)),
+    "survival": (("d", 1.0),),
+    "frontline": (("mit", 1.0),),
+    "objectives": (("turret", .5), ("obj", .5)),
+    "macro": (("cs", .7), ("vision", .3)),
+}
+RIFT_PARTS = {"UTILITY": {"teamplay": (("kp", .50), ("cc", .25), ("heal", .25)), "macro": (("vision", 1.0),)},
+              "JUNGLE": {"objectives": (("turret", .2), ("obj", .8)), "macro": (("cs", .6), ("vision", .4))}}
+RIFT_WEIGHTS = {    # rolle -> kategoriens vægt (summen er 1)
+    "TOP": {"combat": .40, "teamplay": .16, "survival": .13, "frontline": .07, "objectives": .11, "macro": .13},
+    "JUNGLE": {"combat": .33, "teamplay": .28, "survival": .13, "frontline": .04, "objectives": .13, "macro": .09},
+    "MIDDLE": {"combat": .43, "teamplay": .21, "survival": .14, "frontline": .02, "objectives": .08, "macro": .12},
+    "BOTTOM": {"combat": .44, "teamplay": .17, "survival": .14, "frontline": .0, "objectives": .11, "macro": .14},
+    "UTILITY": {"combat": .16, "teamplay": .43, "survival": .15, "frontline": .07, "objectives": .02, "macro": .17},
+}
+
+
+# Udsving i scoren, så alle roller har lige let ved at blive bedst (en supports tal ligger
+# naturligt tættere på hinanden end en bot-spillers).
+RIFT_SCALE = {"TOP": .96, "JUNGLE": 1.03, "MIDDLE": .95, "BOTTOM": .9, "UTILITY": 1.32}
+
+
+def _rule(p):
+    """(stats, klasse, forventning, spredning, kategorier, vægte) for en spiller: ud fra
+    championen i ARAM, ud fra rollen på Rift."""
+    cls, expected = scoredata.CHAMPS.get(p.get("champ"), (None, None))
+    pos = p.get("pos")
+    if pos in riftdata.ROLES:
+        mean, sd = riftdata.ROLES[pos]
+        return (RIFT_STATS, cls, riftdata.CLASSES.get((pos, cls), mean), sd,
+                {**RIFT_CATEGORIES, **RIFT_PARTS.get(pos, {})}, RIFT_WEIGHTS[pos])
+    cats = dict(CATEGORIES, teamplay=TEAMPLAY.get(cls, CATEGORIES["teamplay"]))
+    return scoredata.STATS, cls, expected or (1.0,) * len(scoredata.STATS), scoredata.SD, cats, WEIGHTS.get(cls, WEIGHTS[None])
 
 
 def score_breakdown(players):
@@ -258,23 +375,21 @@ def score_breakdown(players):
         kills[p["team"]] = kills.get(p["team"], 0) + p["k"]
     vals = [_values(p, kills[p["team"]]) for p in players]
     n = max(len(players), 1)
-    mean = {s: sum(v[s] for v in vals) / n for s in scoredata.STATS}
+    mean = {s: sum(v[s] for v in vals) / n for s in RIFT_STATS}
     out = []
     for p, v in zip(players, vals):
-        cls, expected = scoredata.CHAMPS.get(p.get("champ"), (None, None))
-        weights = WEIGHTS.get(cls, WEIGHTS[None])
+        names, cls, expected, sd, categories, weights = _rule(p)
+        scale = RIFT_SCALE.get(p.get("pos"), 1)
         cats, parts = {}, []
-        for cat, stats in CATEGORIES.items():
-            if cat == "teamplay":
-                stats = TEAMPLAY.get(cls, stats)
+        for cat, stats in categories.items():
             points = 0.0
             for stat, part in stats:
                 if mean[stat] <= 0:
                     continue                        # tallet findes ikke for denne kamp
-                i = _STAT[stat]
-                z = (v[stat] / mean[stat] - (expected[i] if expected else 1.0)) / scoredata.SD[i]
+                i = names.index(stat)
+                z = (v[stat] / mean[stat] - expected[i]) / (sd[i] or 1)
                 z = max(-SCORE_CLAMP, min(SCORE_CLAMP, -z if stat == "d" else z))
-                pts = SCORE_SCALE * weights[cat] * part * z
+                pts = SCORE_SCALE * scale * weights[cat] * part * z
                 points += pts
                 parts.append((pts, stat))
             cats[cat] = round(points, 1)
@@ -304,7 +419,7 @@ def live_ranked(live):
         kills[p.get("team")] = kills.get(p.get("team"), 0) + p.get("k", 0)
     if len(kills) < 2 or min(kills.values()) < LIVE_MIN_KILLS:
         return live
-    scores = player_scores([dict(p, gold=p.get("worth", 0), dmg=0, heal=0, cc=0, mit=0, turret=0) for p in players])
+    scores = player_scores([dict(p, gold=p.get("worth", 0), dmg=0, heal=0, cc=0, mit=0, turret=0, cs=0) for p in players])
     order = sorted(range(len(players)), key=lambda i: -scores[i])
     places = {i: n + 1 for n, i in enumerate(order)}
     best = {}
@@ -422,12 +537,18 @@ RANKS = [(0, "Poro", "Poro"), (.08, "Rekrut", "Recruit"), (.18, "Brokæmper", "B
          (.75, "Stormester", "Grandmaster"), (.9, "Legende", "Legend")]
 
 
-def rank(got, total):
+RIFT_RANKS = [(need, da, en) for (need, _, _), (da, en) in zip(RANKS, [
+    ("Minion", "Minion"), ("Rekrut", "Recruit"), ("Sporfinder", "Pathfinder"), ("Veteran", "Veteran"),
+    ("Kløftvandrer", "Rift Walker"), ("Mester", "Master"), ("Stormester", "Grandmaster"), ("Legende", "Legend")])]
+
+
+def rank(got, total, kind="aram"):
+    ranks = RIFT_RANKS if kind == "sr" else RANKS
     share = got / total if total else 0
-    idx = max(i for i, (need, _, _) in enumerate(RANKS) if share >= need)
-    nxt = RANKS[idx + 1][0] if idx + 1 < len(RANKS) else None
-    lo = RANKS[idx][0]
-    return {"index": idx, "count": len(RANKS), "name": RANKS[idx][1], "nameEn": RANKS[idx][2],
+    idx = max(i for i, (need, _, _) in enumerate(ranks) if share >= need)
+    nxt = ranks[idx + 1][0] if idx + 1 < len(ranks) else None
+    lo = ranks[idx][0]
+    return {"index": idx, "count": len(ranks), "name": ranks[idx][1], "nameEn": ranks[idx][2],
             "progress": round((share - lo) / (nxt - lo), 3) if nxt else 1.0,
-            "next": RANKS[idx + 1][1] if nxt else None, "nextEn": RANKS[idx + 1][2] if nxt else None,
+            "next": ranks[idx + 1][1] if nxt else None, "nextEn": ranks[idx + 1][2] if nxt else None,
             "need": max(0, math.ceil(nxt * total - 1e-9) - got) if nxt else 0}

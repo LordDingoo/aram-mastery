@@ -59,7 +59,7 @@ const timeText = ms => clockTime(new Date(ms));
 const dur = s => `${Math.floor(s / 60)}:${p2(Math.round(s % 60))}`;
 const longDur = s => { const m = Math.round(s / 60), h = Math.floor(m / 60); return h ? `${h} ${T("t", "h")} ${m % 60} min` : `${m} min`; };
 const kdaOf = m => (m.k + m.a) / Math.max(m.d, 1);
-const modeName = m => ({ ARAM: "ARAM", KIWI: "ARAM: Mayhem" }[m] || m || "");
+const modeName = m => ({ ARAM: "ARAM", KIWI: "ARAM: Mayhem", SOLO: "Solo/Duo", FLEX: "Flex", NORMAL: "Normal", SWIFT: "Swiftplay", CLASH: "Clash" }[m] || m || "");
 function ago(ms) {
   const m = Math.round((Date.now() - ms) / 60000);
   if (m < 2) return T("lige nu", "just now");
@@ -115,10 +115,10 @@ async function loadDash() {
   if (req === DB.req) { DB.dash = data; DB.key = key; }
   return DB.dash || data;
 }
-const dashKey = () => `${S.matchesRev}:${S.matesRev}:${S.detailsRev}:${S.target}:${S.overview.length}`;
+const dashKey = () => `${S.mode}:${S.matchesRev}:${S.matesRev}:${S.detailsRev}:${S.target}:${S.overview.length}`;
 const dashFresh = () => DB.dash && DB.key === dashKey();
 async function loadMatches() {
-  const rev = `${S.matchesRev}:${S.detailsRev}`;
+  const rev = `${S.mode}:${S.matchesRev}:${S.detailsRev}`;
   if (DB.matches && DB.matchesRev === rev) return DB.matches;
   DB.matches = (await getJSON("/api/matches")).matches; DB.matchesRev = rev;
   return DB.matches;
@@ -142,6 +142,45 @@ function paint(html, fresh = true) {
   view.innerHTML = `<div class="page">${html}</div>`;
   view.classList.toggle("enter", fresh); view.classList.toggle("calm", !fresh);
   hydrate(view, fresh);
+}
+
+// Opdaterer et stykke af siden uden at tegne det forfra: kun det, der er anderledes, ændres.
+// Bruges på de sider, der får nye tal hele tiden (champ select og kampen), så kort og billeder
+// bliver stående, og intet blinker. Lyttere skal sættes som el.onclick (elementerne genbruges).
+function morph(root, html) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  hydrate(tpl.content, false);
+  morphChildren(root, tpl.content);
+}
+// Samme champion (eller samme id/hændelse) er det samme element, også hvis den har skiftet plads
+const morphKey = n => (n.nodeType === 1 ? n.id || n.dataset.k || n.dataset.wave || n.dataset.champ || "" : "");
+function morphChildren(old, fresh) {
+  const byKey = new Map();
+  for (const n of old.childNodes) { const k = morphKey(n); if (k && !byKey.has(k)) byKey.set(k, n); }
+  const wanted = new Set([...fresh.childNodes].map(morphKey).filter(Boolean));
+  let at = old.firstChild;
+  for (const f of [...fresh.childNodes]) {
+    const k = morphKey(f);
+    let o = k ? byKey.get(k) : at;
+    if (k) byKey.delete(k);
+    // Uden nøgle: næste element på pladsen - men ikke et, der skal bruges senere under sin nøgle
+    else while (o && morphKey(o)) { if (wanted.has(morphKey(o)) && byKey.has(morphKey(o))) { o = null; break; } o = o.nextSibling; }
+    if (!o || o.nodeName !== f.nodeName || o.nodeType !== f.nodeType) { old.insertBefore(document.importNode(f, true), at); continue; }
+    if (o === at) at = at.nextSibling; else old.insertBefore(o, at);
+    if (o.nodeType !== 1) { if (o.data !== f.data) o.data = f.data; continue; }
+    morphAttrs(o, f);
+    morphChildren(o, f);
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+}
+// Der sammenlignes med det, der sidst blev tegnet, så lyset under musen m.m. (sat af fx.js) får lov at blive
+function morphAttrs(o, f) {
+  const was = o.drawn || Object.fromEntries([...o.attributes].map(a => [a.name, a.value]));
+  const now = Object.fromEntries([...f.attributes].map(a => [a.name, a.value]));
+  for (const n in now) if (was[n] !== now[n]) o.setAttribute(n, now[n]);
+  for (const n in was) if (!(n in now)) o.removeAttribute(n);
+  o.drawn = now;
 }
 
 // Sætter liv i et stykke nytegnet html: rækkefølge til indgangen, tal der tæller op,
@@ -196,7 +235,7 @@ addEventListener("hashchange", () => { parseHash(); render(); });
 // Live-fanen: champ select -> i kamp -> efter kampen
 function liveKind() {
   if (!S || !S.connected) return null;
-  if (S.sections && S.sections.length) return "select";
+  if (S.draft || (S.sections && S.sections.length)) return "select";
   if (IN_GAME.includes(S.phase) || S.build) return "ingame";
   if (S.postgame && load("postgame", {}).dismissed !== S.postgame.gameId) return "postgame";
   return null;
@@ -236,7 +275,7 @@ document.addEventListener("click", e => {
 function dataPage(name, { key, load, draw, wait }) {
   let drawn = null, req = 0;
   return async function (fresh, arg) {
-    const k = key(arg);
+    const k = `${S.mode}|${key(arg)}`;
     if (!fresh && k === drawn) return;
     const my = ++req;
     if (fresh) { drawn = null; if (wait) wait(arg); }
@@ -296,7 +335,7 @@ function updateShell() {
   const tg = $("#target");
   if (tg.textContent !== String(S.target || 10)) { tg.textContent = S.target || 10; tg.classList.remove("bump"); void tg.offsetWidth; tg.classList.add("bump"); }
   // Mig
-  const me = S.me, rank = S.rank, key = JSON.stringify([me, rank && rank.index, LANG, S.viewing, activeAccount(), (S.profile || {}).live]);
+  const me = S.me, rank = S.rank, key = JSON.stringify([me, rank && rank.name, LANG, S.viewing, activeAccount(), (S.profile || {}).live]);
   const box = $("#me");
   if (box.dataset.key !== key) {
     box.dataset.key = key;
@@ -336,6 +375,9 @@ function render() {
   if (S.settings && S.settings.language) setLanguage(S.settings.language);
   document.body.classList.toggle("connected", !!S.connected);
   FX.game(IN_GAME.includes(S.phase));
+  followMode();
+  drawModeSwitch();
+  modesGate();
   if (!updateShell()) return;
   showToasts();
   checkCelebrations();

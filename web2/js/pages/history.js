@@ -17,8 +17,10 @@ PAGES.history = {
 function drawHistory(rows, first) {
   histRows = rows;
   if (!rows.length) {
-    paint(`<section class="card rv empty"><h3>${T("Ingen ARAM-kampe gemt endnu", "No ARAM games saved yet")}</h3>
-      <p>${T("Appen gemmer hver ARAM-kamp, du spiller, mens den er åben, og henter dine seneste ca. 20 kampe fra klienten, når den starter.",
+    paint(`<section class="card rv empty"><h3>${isRift() ? T("Ingen Rift-kampe gemt endnu", "No Rift games saved yet") : T("Ingen ARAM-kampe gemt endnu", "No ARAM games saved yet")}</h3>
+      <p>${isRift() ? T("Appen gemmer hver normal, ranked, Swiftplay og Clash, du spiller, mens den er åben. Kampe mod bots, custom-kampe og remakes tæller ikke med.",
+        "The app saves every normal, ranked, Swiftplay and Clash game you play while it is open. Bot games, customs and remakes do not count.")
+        : T("Appen gemmer hver ARAM-kamp, du spiller, mens den er åben, og henter dine seneste ca. 20 kampe fra klienten, når den starter.",
         "The app saves every ARAM game you play while it is open, and fetches your latest 20 or so games from the client when it starts.")}</p></section>`, first);
     return;
   }
@@ -86,7 +88,10 @@ function drawHistoryList(animate) {
 // ---------------------------------------------------------------- holdene (kampvisning + efter kampen)
 
 let teamMetric = "dmg";
-const METRICS = () => ({ score: "Score", dmg: T("Skade", "Damage"), taken: T("Taget", "Taken"), heal: "Heal", gold: T("Guld", "Gold") });
+// Det valgte tal, hvis kampen har det (fx findes minions og vision kun på Rift) - ellers skade
+const metricOf = players => { const p = players[0] || {}; return teamMetric in METRICS(!!p.pos) && p[teamMetric] != null ? teamMetric : "dmg"; };
+const METRICS = rift => (rift ? { score: "Score", dmg: T("Skade", "Damage"), gold: T("Guld", "Gold"), cs: "Minions", vision: "Vision" }
+  : { score: "Score", dmg: T("Skade", "Damage"), taken: T("Taget", "Taken"), heal: "Heal", gold: T("Guld", "Gold") });
 const CROWN = `<svg class="crown" viewBox="0 0 24 20" aria-hidden="true"><path d="M2 6.5 7 11l5-8 5 8 5-4.5-2 10H4z"/><rect x="4" y="17.2" width="16" height="2.3" rx="1"/><circle cx="2" cy="5.8" r="1.6"/><circle cx="12" cy="2.200" r="1.6"/><circle cx="22" cy="5.8" r="1.6"/></svg>`;
 
 // Begge hold side om side, sorteret efter det valgte tal. Kronen går til den, der har mest.
@@ -114,7 +119,7 @@ function teamsHTML(players, { items = true } = {}) {
   if (!players.length) return "";
   const me = players.find(p => p.me) || players[0];
   const carry = carryOf(players);
-  const key = teamMetric === "score" && players[0].score == null ? "dmg" : teamMetric, max = Math.max(.01, ...players.map(p => p[key] || 0));
+  const key = metricOf(players), max = Math.max(.01, ...players.map(p => p[key] || 0));
   const num = v => (key === "score" ? dec(v, 0) : fmt(v));
   const team = mine => {
     const list = players.filter(p => (p.team === me.team) === mine).sort((a, b) => (b[key] || 0) - (a[key] || 0));
@@ -125,7 +130,7 @@ function teamsHTML(players, { items = true } = {}) {
     return `<div class="team ${mine ? "mine" : "enemy"} ${won ? "won" : "lost"}">
       <div class="team-head"><b>${mine ? T("Dit hold", "Your team") : T("Modstandere", "Opponents")}</b><span class="tag ${won ? "win" : "loss"}">${won ? T("Sejr", "Victory") : T("Tab", "Defeat")}</span><span class="muted">${k} / ${d} / ${as}</span></div>
       ${list.map(p => `<div class="pl spot${p.me ? " me" : ""}${p === carry ? " carry" : ""}${p.place ? " placed" : ""}" data-champ="${p.champ}" data-tip="${esc(p.name)}${p.tag ? "#" + esc(p.tag) : ""}\n${fmt(p.dmg)} ${T("skade", "damage")} · ${fmt(p.taken)} ${T("taget", "taken")}\n${fmt(p.heal)} heal · ${fmt(p.gold)} ${T("guld", "gold")}">
-        ${placeTag(p)}<div class="av"><img src="${icon(p.champ)}" alt="" loading="lazy"></div>
+        ${placeTag(p)}<div class="pl-av"><div class="av"><img src="${icon(p.champ)}" alt="" loading="lazy"></div>${posIcon(p.pos)}</div>
         <div class="pl-body">
           <div class="pl-line"><b><span class="pl-champ">${esc(champName(p.champ))}</span>${p === carry ? (p.award ? `<span class="award ${p.award}" data-tip="${awardTip(p.award)}">${AWARD_ICON[p.award]}${p.award.toUpperCase()} · CARRY</span>` : `<span class="carry-tag">${CROWN}Carry</span>`)
             : awardTag(p.award)}${!p.award && p !== carry && (p[key] || 0) === max ? CROWN : ""}</b><span class="pl-name">${esc(p.name || "")}</span><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
@@ -141,7 +146,7 @@ function teamsHTML(players, { items = true } = {}) {
 
 function teamsCard(players, title, opts) {
   return `<section class="card rv teams-card">
-    <div class="card-h"><h3>${title}</h3>${carryChip(players)}${seg("team-seg", Object.entries(METRICS()).map(([k, l]) => [l, k]), teamMetric)}</div>
+    <div class="card-h"><h3>${title}</h3>${carryChip(players)}${seg("team-seg", Object.entries(METRICS(!!players[0].pos)).map(([k, l]) => [l, k]), metricOf(players))}</div>
     <div class="teams${opts && opts.items === false ? " compact" : ""}" id="teams">${teamsHTML(players, opts)}</div></section>`;
 }
 function bindTeams(players, opts) {
@@ -194,7 +199,7 @@ function drawMatch(id, md) {
       <div class="mh-in">
         <div class="mh-left"><div class="av" data-champ="${cid}"><img src="${icon(cid)}" alt=""></div>
           <div><h1 class="${base.win ? "res-win" : "res-loss"}">${base.win ? T("Sejr", "Victory") : T("Tab", "Defeat")}</h1>
-            <div class="mh-sub">${esc(champName(cid))}${m && m.skinName && m.skinName !== champName(cid) ? ` · ${esc(m.skinName)}` : ""} · ${esc(modeName(base.mode))} · ${dateText(base.time)} · ${dur(durS)}</div>
+            <div class="mh-sub">${esc(champName(cid))}${m && m.skinName && m.skinName !== champName(cid) ? ` · ${esc(m.skinName)}` : ""}${base.pos ? ` · ${POS_NAME[base.pos]}` : ""} · ${esc(modeName(base.mode))} · ${dateText(base.time)} · ${dur(durS)}</div>
             <div class="chips" style="margin-top:10px">${full && full.me ? `${awardTag(full.me.award, "big")}<span class="chip">Score <b>${dec(full.me.score, 0)}</b> · ${T(`nr. ${full.me.rank} på holdet`, `#${full.me.rank} on the team`)}${full.me.place ? ` · ${T(`nr. ${full.me.place} af ${full.me.players}`, `#${full.me.place} of ${full.me.players}`)}` : ""}</span>` : ""}${multiTag(base)}${kp != null ? `<span class="chip">${T("Med i", "Part of")} <b>${pct(Math.min(kp, 1))}</b> ${T("af holdets kills", "of the team's kills")}</span>` : ""}
               ${dmgShare != null ? `<span class="chip"><b>${pct(dmgShare)}</b> ${T("af holdets skade", "of the team's damage")}</span>` : ""}</div></div></div>
         ${grade ? `<div class="mh-grade" data-tip="${esc(T(`Appens karakter: dine tal i kampen mod dit snit i ${games(md.average.games)} med ${champName(cid)}.`, `The app's grade: your numbers in this game vs. your average in ${games(md.average.games)} with ${champName(cid)}.`))}">${ringHTML(Math.min(1, grade.score / 1.6), 92, 6, "", `<b class="grade-l">${grade.letter}</b>`)}</div>` : ""}
@@ -204,6 +209,8 @@ function drawMatch(id, md) {
       <div class="hs"><span class="kicker">KDA</span><b class="num">${base.k}<i>/</i>${base.d}<i>/</i>${base.a}</b><span class="hint">${dec(kdaOf(base), 2)}</span></div>
       <div class="hs"><span class="kicker">${T("Skade", "Damage")}</span><b class="num">${fmt(base.dmg)}</b><span class="hint">${durS ? `${fmt(base.dmg / (durS / 60))} ${T("pr. minut", "per minute")}` : ""}</span></div>
       <div class="hs"><span class="kicker">${T("Guld", "Gold")}</span><b class="num">${base.gold ? fmt(base.gold) : "–"}</b><span class="hint">level ${base.lvl || "–"}</span></div>
+      ${base.cs != null ? `<div class="hs"><span class="kicker">Minions</span><b class="num">${base.cs}</b><span class="hint">${durS ? `${dec(base.cs / (durS / 60), 1)} ${T("pr. minut", "per minute")}` : ""}</span></div>
+      <div class="hs"><span class="kicker">Vision</span><b class="num">${base.vision}</b><span class="hint">${durS ? `${dec(base.vision / (durS / 60), 1)} ${T("pr. minut", "per minute")}` : ""}</span></div>` : ""}
       <div class="hs"><span class="kicker">Build</span>${itemsHTML(base.items || [])}</div>
     </section>
     ${csLine}

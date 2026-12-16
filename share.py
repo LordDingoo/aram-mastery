@@ -4,7 +4,8 @@ Slået til som standard, men intet sendes, før appen har vist beskeden om det
 (indstillingen "share_notice"). Slås det fra under Indstillinger, slettes profilen på serveren.
 
 Det, der sendes, er kun spillerens egne tal: Riot ID, ikon, level, mastery pr. champion,
-achievement-tal og de gemte ARAM-kampe (egne tal og score - ingen andre spilleres navne).
+achievement-tal og de gemte ARAM- og Rift-kampe (egne tal og score - ingen andre spilleres navne).
+Rift-kampe kom til senere og sendes først, når beskeden om dem er vist ("share_notice_rift").
 
 Nøglen fra serveren ligger i share_<puuid>.json i datamappen sammen med en liste over, hvad
 der allerede er sendt.
@@ -33,6 +34,7 @@ class Share:
         self.b = backend
         self.status = "idle"         # idle | ok | offline
         self.sent_games = 0
+        self.rift_wait = 0           # tidligst her prøves Rift-kampe igen, hvis serveren ikke kender dem
         self.lookups = {}            # puuid -> (tidspunkt, kort profil eller None)
         self.lock = threading.Lock()
         threading.Thread(target=self.worker, daemon=True).start()
@@ -63,6 +65,7 @@ class Share:
 
     def public(self):
         return {"enabled": bool(self.b.settings.get("share", True)), "notice": bool(self.b.settings.get("share_notice")),
+                "riftNotice": bool(self.b.settings.get("share_notice_rift")),
                 "status": self.status, "games": self.sent_games}
 
     # ---- kald
@@ -113,7 +116,7 @@ class Share:
             # fra flere computere. Hver League-konto har sin egen fil og sin egen profil.
             st.pop("taken", None)
             st["token"] = self.call("POST", "/register", {"puuid": self.puuid(), "profile": self.my_profile()})["token"]
-            st["sent"] = {}
+            st["sent"], st["sentRift"] = {}, {}
             self.save()
         token = st["token"]
         rank = self.b.rank() if self.b.achievements else {}
@@ -129,16 +132,25 @@ class Share:
             self.save()
         # Kampe: nye, dem der har fået score, siden de blev sendt (detaljerne hentes bagefter),
         # og dem der blev sendt med en ældre udgave af score-formlen
-        sent = st.setdefault("sent", {})
-        todo = [g for g in self.b.all_matches() if str(g["id"]) not in sent or ("score" in g and sent[str(g["id"])] != self.mark(g))]
+        self.send_games(st.setdefault("sent", {}), self.b.all_matches("aram"), "/games", token)
+        if self.b.settings.get("share_notice_rift") and time.time() >= self.rift_wait:
+            try:
+                self.send_games(st.setdefault("sentRift", {}), self.b.all_matches("sr"), "/rift", token)
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                self.rift_wait = time.time() + 3600       # serveren kender ikke Rift endnu: prøv igen senere
+        self.sent_games = len(st["sent"]) + len(st.get("sentRift", {}))
+        self.status = "ok"
+
+    def send_games(self, sent, games, path, token):
+        todo = [g for g in games if str(g["id"]) not in sent or ("score" in g and sent[str(g["id"])] != self.mark(g))]
         for i in range(0, len(todo), BATCH):
             part = todo[i:i + BATCH]
-            self.call("POST", "/games", {"games": part}, token, timeout=40)
+            self.call("POST", path, {"games": part}, token, timeout=40)
             for g in part:
                 sent[str(g["id"])] = self.mark(g)
             self.save()
-        self.sent_games = len(sent)
-        self.status = "ok"
 
     @staticmethod
     def mark(g):

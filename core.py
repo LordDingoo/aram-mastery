@@ -22,7 +22,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import io
 
-VERSION = "3.5.0"
+VERSION = "4.0.0"
 APP_NAME = "ARAM Mastery"
 TARGET_LEVEL = 10     # standard - kan ændres i appen og gemmes i SETTINGS_FILE
 MIN_TARGET, MAX_TARGET = 1, 100
@@ -300,7 +300,8 @@ class BuildMaker:
                 self.boots.append(iid)
             elif "Consumable" in tags or "Trinket" in tags:
                 continue
-            self.items[iid] = {"name": it["name"], "gold": it["gold"]["total"], "tags": tags}
+            self.items[iid] = {"name": it["name"], "gold": it["gold"]["total"], "tags": tags,
+                               "rift": bool(it.get("maps", {}).get(str(RIFT_MAP)))}
 
     def icon_url(self, iid):
         return f"{DDRAGON}/cdn/{self.version}/img/item/{iid}.png"
@@ -330,16 +331,19 @@ class BuildMaker:
         wanted = set().union(*(BOOTS_FOR.get(k, set()) for k in keys))
         return [b for b in self.boots if b in wanted] or self.boots
 
-    def make(self, profile=None):
-        """profile = (roles, damageType) for at passe til championen, None = total tilfældigt."""
+    def make(self, profile=None, rift=False):
+        """profile = (roles, damageType) for at passe til championen, None = total tilfældigt.
+        rift: kun items, der også findes på Summoner's Rift."""
         import random
         self.load()
-        everything = [i for i in self.items if i not in self.boots]
+        ok = lambda i: not rift or self.items[i]["rift"]
+        everything = [i for i in self.items if i not in self.boots and ok(i)]
         pool = everything
         boots = self.boots
         if profile:
             pool = [i for i in pool if self.suits(self.items[i]["tags"], profile)] or pool
             boots = self.suitable_boots(profile)
+        boots = [b for b in boots if ok(b)]
         build = [random.choice(boots)] if boots and random.random() < BOOTS_CHANCE else []
         random.shuffle(pool)
         backup = [i for i in everything if i not in pool]
@@ -389,7 +393,65 @@ def detail_stats(st):
             "turret": st.get("damageDealtToTurrets", 0)}
 
 ARAM_MODES = {"ARAM", "KIWI"}   # KIWI = ARAM: Mayhem
-MODE_NAMES = {"ARAM": "ARAM", "KIWI": "ARAM: Mayhem"}
+MODE_NAMES = {"ARAM": "ARAM", "KIWI": "ARAM: Mayhem", "SOLO": "Ranked Solo/Duo", "FLEX": "Ranked Flex",
+              "NORMAL": "Normal", "SWIFT": "Swiftplay", "CLASH": "Clash"}
+
+# ---- Summoner's Rift
+#
+# Appen har to sider: "aram" og "sr". Hver side har sine egne gemte kampe, statistik og
+# achievements; mastery, skins og konti er fælles. Kun almindelige kampe mod andre spillere
+# gemmes (ikke bots, custom, URF osv.), og køen bliver kampens "mode".
+KINDS = ("aram", "sr")
+RIFT_MAP = 11
+RIFT_MODES = {"CLASSIC", "SWIFTPLAY", "PRACTICETOOL"}      # det live-visningen skifter til Rift for
+RIFT_QUEUES = {400: "NORMAL", 420: "SOLO", 430: "NORMAL", 440: "FLEX", 480: "SWIFT", 490: "NORMAL", 700: "CLASH"}
+POSITIONS = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
+REMAKE_SECONDS = 300
+
+
+def game_kind(g):
+    """Hvilken side en kamp fra match history hører til: "aram", "sr" eller None."""
+    if g.get("gameMode") in ARAM_MODES:
+        return "aram"
+    return "sr" if g.get("mapId") == RIFT_MAP and g.get("queueId") in RIFT_QUEUES else None
+
+
+def is_remake(g):
+    """Kampe, der blev aflyst i starten, tæller ikke (kun på Rift)."""
+    return g.get("gameDuration", 0) < REMAKE_SECONDS or any(
+        (p.get("stats") or {}).get("gameEndedInEarlySurrender") for p in g.get("participants", []))
+
+
+def position_of(participant_id):
+    """Rollen ud fra spillerens nummer i kampen: klienten giver altid holdet i rækkefølgen top,
+    jungle, mid, bot, support. (Felterne "lane" og "role" er derimod tit forkerte.)"""
+    return POSITIONS[(participant_id - 1) % 5] if participant_id else None
+
+
+def rift_stats(s):
+    """De tal, der kun giver mening på Rift: minions (også i junglen), vision og objectives."""
+    return {"cs": s.get("totalMinionsKilled", 0) + s.get("neutralMinionsKilled", 0), "vision": s.get("visionScore", 0),
+            "wards": s.get("wardsPlaced", 0), "turret": s.get("damageDealtToTurrets", 0),
+            "obj": s.get("damageDealtToObjectives", 0)}
+
+
+def detail_player(p, rift):
+    """En spillers tal til scoreboardet og scoren (uden navn)."""
+    st = p.get("stats", {})
+    out = {"champ": p["championId"], "team": p["teamId"], "win": bool(st.get("win")),
+           "k": st.get("kills", 0), "d": st.get("deaths", 0), "a": st.get("assists", 0),
+           "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
+           "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0),
+           "lvl": st.get("champLevel", 0), "items": [st.get(f"item{i}", 0) for i in range(7)], **detail_stats(st)}
+    if rift:
+        out.update(rift_stats(st), pos=position_of(p.get("participantId")))
+    return out
+
+
+def trim_rift(g):
+    """En gemt Rift-kamp: som en ARAM-kamp, plus kø, rolle, minions, vision og objectives."""
+    p = g["participants"][0]
+    return dict(trim_match(g), mode=RIFT_QUEUES[g["queueId"]], pos=position_of(p.get("participantId")), **rift_stats(p["stats"]))
 
 
 def trim_match(g):
@@ -442,11 +504,18 @@ def _structure_attacker(ev, name_to_team):
     return "ORDER" if "T100" in killer else "CHAOS" if "T200" in killer else None
 
 
+# Hændelser fra spillet -> navnet i "objectives"
+OBJECTIVE_EVENTS = {"DragonKill": "dragon", "BaronKill": "baron", "HeraldKill": "herald", "HordeKill": "grubs",
+                    "AtakhanKill": "atakhan"}
+
+
 def trim_live(data, by_name, prices=None):
     """Gør Live Client Data mindre og nemmere for siden. by_name: {championnavn (små bogstaver): id}.
     prices: {item-id: samlet pris}. Riot sender kun ens eget guld, så holdenes guld vurderes
     ud fra hvad spillerne har købt ("worth")."""
     prices = prices or {}
+    gd = data.get("gameData", {}) or {}
+    rift = gd.get("mapNumber") == RIFT_MAP
     me = data.get("activePlayer", {}) or {}
     me_ids = {x for x in (me.get("riotId"), me.get("summonerName"), me.get("riotIdGameName")) if x}
     players, name_to_champ, name_to_team = [], {}, {}
@@ -466,6 +535,7 @@ def trim_live(data, by_name, prices=None):
             "k": sc.get("kills", 0), "d": sc.get("deaths", 0), "a": sc.get("assists", 0), "cs": sc.get("creepScore", 0),
             "items": [it.get("itemID", 0) for it in sorted(pl.get("items", []) or [], key=lambda it: it.get("slot", 0))],
             "worth": worth,
+            **({"pos": pl.get("position") if pl.get("position") in POSITIONS else None} if rift else {}),
         })
     all_events = (data.get("events", {}) or {}).get("Events", []) or []
     # Tårne og inhibitorer tælles over hele kampen (til tovtrækker-baren)
@@ -475,10 +545,20 @@ def trim_live(data, by_name, prices=None):
             team = _structure_attacker(ev, name_to_team)
             if team in towers:
                 towers[team] += 1
+    # Drager, baron m.m. (kun Rift): også over hele kampen
+    objectives = {"ORDER": {}, "CHAOS": {}}
+    for ev in all_events:
+        key = OBJECTIVE_EVENTS.get(ev.get("EventName"))
+        team = name_to_team.get(ev.get("KillerName"))
+        if key and team in objectives:
+            objectives[team][key] = objectives[team].get(key, 0) + 1
+            if key == "dragon":
+                objectives[team].setdefault("dragons", []).append(ev.get("DragonType") or "")
     events = []
     for ev in all_events[-14:]:
         name = ev.get("EventName")
-        if name not in ("ChampionKill", "Multikill", "FirstBlood", "Ace", "TurretKilled", "InhibKilled"):
+        if name not in ("ChampionKill", "Multikill", "FirstBlood", "Ace", "TurretKilled", "InhibKilled") \
+                and name not in OBJECTIVE_EVENTS:
             continue
         killer_name = ev.get("KillerName") or ev.get("Recipient") or ev.get("Acer")
         if name in ("TurretKilled", "InhibKilled"):
@@ -488,10 +568,11 @@ def trim_live(data, by_name, prices=None):
         events.append({"type": name, "id": ev.get("EventID"), "time": round(ev.get("EventTime", 0)),
                        "killer": name_to_champ.get(killer_name, 0),
                        "victim": name_to_champ.get(ev.get("VictimName"), 0),
-                       "streak": ev.get("KillStreak", 0), "team": team})
-    gd = data.get("gameData", {}) or {}
+                       "streak": ev.get("KillStreak", 0), "team": team,
+                       **({"dragon": ev["DragonType"]} if ev.get("DragonType") else {})})
     return {"time": round(gd.get("gameTime", 0)), "mode": gd.get("gameMode"), "gold": round(me.get("currentGold", 0) or 0),
-            "level": me.get("level", 0), "players": players, "events": events[-10:], "towers": towers}
+            "level": me.get("level", 0), "players": players, "events": events[-10:], "towers": towers,
+            **({"kind": "sr", "objectives": objectives} if rift else {})}
 
 
 def http_get(url):
@@ -501,6 +582,39 @@ def http_get(url):
 
 
 # ---------------------------------------------------------------- Datakilder
+
+def ranked_trim(queue_map):
+    """{"SOLO": {tier, division, lp, wins}, "FLEX": ...} for de køer, spilleren har en rang i."""
+    out = {}
+    for key, name in (("SOLO", "RANKED_SOLO_5x5"), ("FLEX", "RANKED_FLEX_SR")):
+        r = queue_map.get(name) or {}
+        if r.get("tier") and r["tier"] != "NONE":
+            out[key] = {"tier": r["tier"], "division": "" if r.get("division") in (None, "NA") else r["division"],
+                        "lp": r.get("leaguePoints", 0), "wins": r.get("wins", 0), "provisional": bool(r.get("isProvisional"))}
+    return out
+
+
+def rift_draft(session):
+    """Champ select på Rift: begge hold med roller, bans, ens egen rolle og champion. En champion,
+    man kun har holdt frem endnu, har "hover": True."""
+    me_cell = session.get("localPlayerCellId")
+    picks = [a for group in session.get("actions") or [] for a in group if a.get("type") == "pick"]
+    done = {a.get("actorCellId") for a in picks if a.get("completed")}
+
+    def row(p):
+        pos = (p.get("assignedPosition") or "").upper()
+        champ = max(p.get("championId") or 0, 0)
+        return {"champ": champ or max(p.get("championPickIntent") or 0, 0), "pos": pos if pos in POSITIONS else None,
+                "hover": bool(picks) and p.get("cellId") not in done, "me": p.get("cellId") == me_cell}
+
+    team = [row(p) for p in session.get("myTeam", [])]
+    enemy = [dict(row(p), me=False) for p in session.get("theirTeam", [])]
+    bans = session.get("bans") or {}
+    ids = lambda key: [c for c in bans.get(key) or [] if c and c > 0]
+    me = next((p for p in team if p["me"]), {})
+    return {"team": team, "enemy": enemy, "bans": ids("myTeamBans"), "enemyBans": ids("theirTeamBans"),
+            "pos": me.get("pos"), "mine": me.get("champ") or 0}
+
 
 class LiveSource:
     """Henter data fra den rigtige klient."""
@@ -521,6 +635,10 @@ class LiveSource:
         self.view_puuid = None       # en anden konto end den, League er logget ind på, vises
         self.account_info = None     # funktion: puuid -> {name, tag, icon, level} (fra profilen)
         self.live_id = self.live_me = None   # den konto League er logget ind på
+        self.kind = None             # "aram"/"sr": det man er i gang med lige nu (lobby til kampens slutning)
+        self.rift = {}               # gemte Rift-kampe ({id: kamp}) - ARAM-kampene ligger i self.matches
+        self.ranked = None           # rang i Solo/Duo og Flex
+        self.positions = {}          # champ id -> roller, Riot anbefaler den i
 
     def connect(self):
         for creds in find_credentials():
@@ -751,6 +869,15 @@ class LiveSource:
         return cached_file(os.path.join("profile", f"{icon_id}.jpg"),
                            lambda: self.asset_raw(f"/lol-game-data/assets/v1/profile-icons/{icon_id}.jpg"))
 
+    MODE_ART = {"aram": "aram/img/gameflow-background.jpg", "sr": "classic_sru/img/gameflow-background.jpg",
+                "aram-icon": "aram/img/game-select-icon-active.png", "sr-icon": "classic_sru/img/game-select-icon-active.png"}
+
+    def mode_art(self, key):
+        """Klientens egne billeder af de to baner (til forskærmen)."""
+        rel = self.MODE_ART[key]
+        return cached_file(os.path.join("mode", key + os.path.splitext(rel)[1]), lambda: self.asset_raw(
+            "/lol-game-data/assets/content/src/leagueclient/gamemodeassets/" + rel))
+
     def asset_client(self):
         """Klienten, hvis den kører (billeder hentes lokalt og lynhurtigt), ellers None."""
         return self.lcu if isinstance(self.lcu, LCU) else None
@@ -773,7 +900,7 @@ class LiveSource:
             phase = self.lcu.get("/lol-gameflow/v1/gameflow-phase")
         except Exception:
             self.lcu = None
-            self.live_id = self.live_me = None
+            self.live_id = self.live_me = self.kind = None
             return self.offline_state() or {"status": "Mistede forbindelsen til klienten - prøver igen..."}
 
         if self.view_puuid:
@@ -790,10 +917,14 @@ class LiveSource:
         if phase != getattr(self, "last_phase", None):
             if phase == "ChampSelect":
                 self.cs = None            # ny champ select: start en ny registrering
+                self.last_options = []
             self.last_phase = phase
+            self.kind_game = None
             self.skin_done = False
             self.mastery_time = 0
             self.match_time = 0
+
+        self.kind = self.detect_kind(phase)
 
         if phase != "ChampSelect":
             self.refresh_mastery()
@@ -801,6 +932,7 @@ class LiveSource:
                 self.sync_matches()
                 self.sync_mates()
                 self.sync_details()
+                self.sync_ranked()
             else:
                 self.load_saved_matches()
             text = PHASES.get(phase, f"Ikke i champ select ({phase})")
@@ -842,10 +974,14 @@ class LiveSource:
         # "Din champion" vises kun ved siden af, hvis den ikke er en af valgmulighederne
         # (fx efter et bytte), så den samme champ ikke står to gange.
         options = self.subset_options(session)
-        try:
-            self.track_champ_select(session, me_cell, options, bench)
-        except Exception:
-            pass
+        draft = None
+        if self.kind == "sr":
+            draft = rift_draft(session)
+        else:
+            try:
+                self.track_champ_select(session, me_cell, options, bench)
+            except Exception:
+                pass
         sections = [("Vælg mellem", options)] if options else []
         sections += [("Din champion", [c for c in mine if c not in options]),
                      ("Bænken", bench), ("Holdkammerater (kan byttes)", team)]
@@ -853,9 +989,79 @@ class LiveSource:
             "status": status,
             "phase": phase,
             "sections": sections,
+            "draft": draft,
             "summary": self.summary(),
             "overview": list(self.champs),
         }
+
+    # ---- ARAM eller Summoner's Rift?
+
+    def detect_kind(self, phase):
+        """"aram" eller "sr" ud fra den kø, man står i: fra lobbyen til kampen er slut. None, når
+        man ikke er i gang med noget (eller spiller noget tredje, fx Arena)."""
+        if phase in (None, "None"):
+            return None
+        if phase in IN_GAME and getattr(self, "kind_game", None):
+            return self.kind_game[0]              # køen skifter ikke midt i en kamp
+        mode = map_id = None
+        try:
+            s = self.lcu.get("/lol-gameflow/v1/session")
+            q = (s.get("gameData") or {}).get("queue") or {}
+            m = s.get("map") or {}
+            mode, map_id = q.get("gameMode") or m.get("gameMode"), q.get("mapId") or m.get("id")
+        except Exception:
+            pass
+        if not mode:
+            try:
+                c = self.lcu.get("/lol-lobby/v2/lobby").get("gameConfig") or {}
+                mode, map_id = c.get("gameMode"), c.get("mapId")
+            except Exception:
+                return self.kind              # klienten svarede ikke lige nu: behold det, vi ved
+        kind = "aram" if mode in ARAM_MODES else "sr" if map_id == RIFT_MAP and mode in RIFT_MODES else None
+        if phase in IN_GAME:
+            self.kind_game = (kind,)
+        return kind
+
+    def book(self, kind=None):
+        """De gemte kampe for "aram" eller "sr" - eller begge, uden kind."""
+        aram, rift = getattr(self, "matches", None) or {}, self.rift
+        return rift if kind == "sr" else aram if kind == "aram" else {**aram, **rift}
+
+    def sync_ranked(self):
+        """Rang i Solo/Duo og Flex (højst hvert minut), til overblikket på Rift."""
+        if time.time() - getattr(self, "ranked_time", 0) < 60:
+            return
+        self.ranked_time = time.time()
+        try:
+            q = self.lcu.get("/lol-ranked/v1/current-ranked-stats").get("queueMap", {})
+        except Exception:
+            return
+        out = self.ranked = ranked_trim(q)
+        path = os.path.join(DATA_DIR, f"ranked_{self.puuid}.json")
+        if out != load_json(path):
+            save_json(path, out)
+
+    def ranked_stats(self):
+        """Rangen for den konto, der vises - gemt fra sidst, hvis klienten er lukket."""
+        puuid = getattr(self, "puuid", None)
+        if getattr(self, "ranked_for", None) != puuid:
+            self.ranked_for, self.ranked_time = puuid, 0
+            self.ranked = load_json(os.path.join(DATA_DIR, f"ranked_{puuid}.json")) if puuid else {}
+        return self.ranked or {}
+
+    def champ_positions(self):
+        """{champ id: [roller]}: hvor Riot anbefaler championen. Gemmes, så det også virker senere."""
+        if not self.positions:
+            path = os.path.join(DATA_DIR, "positions.json")
+            try:
+                rows = self.lcu.get("/lol-perks/v1/recommended-champion-positions")
+                data = {c: r.get("recommendedPositions", []) for c, r in rows.items()}
+                if data != load_json(path):
+                    save_json(path, data)
+            except Exception:
+                data = load_json(path)
+            self.positions = {int(c): [p for p in r if p in POSITIONS] for c, r in data.items()}
+        return self.positions
 
     # ---- match history
     #
@@ -871,6 +1077,7 @@ class LiveSource:
         if getattr(self, "matches_path", None) != path:
             self.matches_path = path
             self.matches = load_account("matches", self.puuid)[1]
+            self.rift = load_account("rift", self.puuid)[1]
             self.matches_rev = getattr(self, "matches_rev", 0) + 1
         return path
 
@@ -888,10 +1095,16 @@ class LiveSource:
             games = data["games"]["games"]
         except Exception:
             return
-        new = {}
+        new, rift = {}, {}
         for g in games:
-            gid = str(g.get("gameId"))
-            if g.get("gameMode") not in ARAM_MODES:
+            gid, kind = str(g.get("gameId")), game_kind(g)
+            if kind == "sr" and gid not in self.rift:
+                try:
+                    if not is_remake(g):
+                        rift[gid] = trim_rift(g)
+                except (KeyError, IndexError, TypeError):
+                    pass
+            if kind != "aram":
                 continue
             if gid in self.matches:
                 # Kampe gemt før 2.2.0 mangler support/tank-tal: fyld dem ind, mens klienten
@@ -911,6 +1124,10 @@ class LiveSource:
             self.matches = dict(self.matches, **new)
             self.matches_rev += 1
             save_json(path, self.matches)
+        if rift:
+            self.rift = dict(self.rift, **rift)
+            self.matches_rev += 1
+            save_json(os.path.join(DATA_DIR, f"rift_{self.puuid}.json"), self.rift)
 
     # ---- holdkammerater ("Spillet med" på dashboardet)
     #
@@ -934,11 +1151,12 @@ class LiveSource:
             return
         mates = self.load_mates()
         # Kampe hentet med 2.7.0 mangler championen ("champ") - de hentes igen.
-        missing = [gid for gid in getattr(self, "matches", {})
+        book = self.book()
+        missing = [gid for gid in book
                    if gid not in self.mates_failed and (gid not in mates or any("champ" not in p for p in mates[gid]))]
         if not missing:
             return
-        missing.sort(key=lambda gid: -self.matches[gid].get("time", 0))   # nyeste først
+        missing.sort(key=lambda gid: -book[gid].get("time", 0))   # nyeste først
         new = {}
         for gid in missing[:self.MATES_PER_POLL]:
             try:
@@ -968,12 +1186,12 @@ class LiveSource:
                 for pid, pl in who.items()
                 if team.get(pid) == mine and pl.get("puuid") and pl["puuid"] != self.puuid]
 
-    def champ_matches(self, champ_id):
+    def champ_matches(self, champ_id, kind=None):
         """Gemte kampe med championen, nyeste først. "skin" er det skin man spillede med,
         hvis appen nåede at se det (ellers None = standard-skin)."""
         skins = self.load_skins()
         games = [dict(m, skin=skins.get(str(m["id"]))) for m in
-                 getattr(self, "matches", {}).values() if m["champ"] == champ_id]
+                 self.book(kind).values() if m["champ"] == champ_id]
         return sorted(games, key=lambda m: -m["time"])
 
     # ---- skins og splash-billeder
@@ -1217,7 +1435,7 @@ class LiveSource:
 
     def details_missing(self):
         have = self.details_known()
-        return [m["id"] for m in getattr(self, "matches", {}).values()
+        return [m["id"] for m in self.book().values()
                 if (str(m["id"]) not in have or str(m["id"]) in self.details_old) and m["id"] not in self.details_failed]
 
     def sync_details(self):
@@ -1226,7 +1444,7 @@ class LiveSource:
         missing = self.details_missing()
         if not missing:
             return
-        times = {m["id"]: m.get("time", 0) for m in self.matches.values()}
+        times = {m["id"]: m.get("time", 0) for m in self.book().values()}
         missing.sort(key=lambda gid: -times.get(gid, 0))            # nyeste først
         got = 0
         for gid in missing[:self.DETAILS_PER_POLL]:
@@ -1274,20 +1492,12 @@ class LiveSource:
             pl = pi.get("player", {})
             names[pi["participantId"]] = (pl.get("gameName") or pl.get("summonerName") or "",
                                           pl.get("tagLine") or "", pl.get("puuid"))
+        rift = game_kind(g) == "sr"
         players = []
         for p in g.get("participants", []):
-            st = p.get("stats", {})
             name, tag, puuid = names.get(p["participantId"], ("", "", None))
-            players.append({
-                "champ": p["championId"], "team": p["teamId"], "name": name, "tag": tag,
-                "me": puuid == getattr(self, "puuid", None), "win": bool(st.get("win")),
-                "k": st.get("kills", 0), "d": st.get("deaths", 0), "a": st.get("assists", 0),
-                "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
-                "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0),
-                "lvl": st.get("champLevel", 0), "items": [st.get(f"item{i}", 0) for i in range(7)],
-                **detail_stats(st),
-            })
-        out = {"gameId": game_id, "duration": g.get("gameDuration", 0), "mode": g.get("gameMode"),
+            players.append(dict(detail_player(p, rift), name=name, tag=tag, me=puuid == getattr(self, "puuid", None)))
+        out = {"gameId": game_id, "duration": g.get("gameDuration", 0), "mode": RIFT_QUEUES[g["queueId"]] if rift else g.get("gameMode"),
                "time": g.get("gameCreation"), "players": players, "v": DETAIL_VERSION}
         cache[game_id] = out
         save_json(path, out)
@@ -1323,9 +1533,10 @@ class LiveSource:
             return []
         try:
             ids = self.lcu.get("/lol-lobby-team-builder/champ-select/v1/subset-champion-list")
-            return [c for c in ids if c > 0]
+            self.last_options = [c for c in ids if c > 0]
         except Exception:
-            return []
+            pass                              # svarede ikke lige nu: behold valgmulighederne
+        return getattr(self, "last_options", [])
 
     # ---- random build
 
@@ -1341,11 +1552,11 @@ class LiveSource:
     def prepare_build(self, champ_id):
         """Laver et build til champen (kun når champ eller tilstand skifter) og sender det
         til shoppen. Returnerer en tekst til statuslinjen."""
-        key = (champ_id, self.build_mode)
+        key = (champ_id, self.build_mode, self.kind)
         if not self.build or self.build["key"] != key:
             try:
                 profile = self.profile(champ_id) if self.build_mode == "champ" else None
-                items = self.builder.make(profile)
+                items = self.builder.make(profile, self.kind == "sr")
             except Exception:
                 return "  ·  kunne ikke hente items til random build"
             self.build = {"champ": champ_id, "key": key, "items": items, "sent": False}
@@ -1367,7 +1578,7 @@ class LiveSource:
             try:
                 champ_id = self.current_game_champ()
                 profile = self.profile(champ_id) if champ_id and self.build_mode == "champ" else None
-                items = self.builder.make(profile)
+                items = self.builder.make(profile, self.kind == "sr")
             except Exception:
                 return None
             self.build = {"champ": champ_id, "key": None, "items": items, "sent": False}
@@ -1398,9 +1609,9 @@ class LiveSource:
         data = self.lcu.get(path)
         sets = [s for s in data.get("itemSets", []) if s.get("uid") != ITEM_SET_UID]
         sets.append({
-            "uid": ITEM_SET_UID, "title": ITEM_SET_TITLE, "type": "custom",
+            "uid": ITEM_SET_UID, "title": "Rift Random Build" if self.kind == "sr" else ITEM_SET_TITLE, "type": "custom",
             "map": "any", "mode": "any", "sortrank": 0, "startedFrom": "blank",
-            "associatedChampions": [champ_id], "associatedMaps": [int(ARAM_MAP)],
+            "associatedChampions": [champ_id], "associatedMaps": [RIFT_MAP if self.kind == "sr" else int(ARAM_MAP)],
             "preferredItemSlots": [],
             "blocks": [{"type": "Random build", "hideIfSummonerSpell": "", "showIfSummonerSpell": "",
                         "items": [{"id": i, "count": 1} for i in items]}],
@@ -1576,7 +1787,38 @@ class DemoSource(LiveSource):
                                           "rerollsStart": 2, "rerolls": rr if m["mode"] == "ARAM" else 0,
                                           "rerolledAway": away if m["mode"] == "ARAM" else [],
                                           "fromBench": bench, "options": []}
+        self.rift = self.demo_rift()
         self.matches_rev = 1
+
+    def demo_rift(self):
+        """Falske Rift-kampe: mest bot og support, lidt af resten."""
+        import random
+        rnd = random.Random(21)
+        pool = {"BOTTOM": [22, 51, 222, 145], "UTILITY": [412, 99, 117], "MIDDLE": [103, 157, 238], "TOP": [86, 122], "JUNGLE": [64, 11]}
+        out, when = {}, time.time() * 1000 - 3 * 3600000
+        for n in range(140):
+            pos = rnd.choices(list(pool), [8, 4, 3, 1.5, 1])[0]
+            sup, win, dur = pos == "UTILITY", rnd.random() < (.56 if pos == "BOTTOM" else .49), rnd.randint(1180, 2350)
+            mins = dur / 60
+            champ = rnd.choice(pool[pos])
+            gid = 900001 + n
+            out[str(gid)] = {
+                "id": gid, "champ": champ, "time": int(when), "dur": dur, "mode": rnd.choice(["SOLO", "SOLO", "SOLO", "FLEX", "NORMAL", "SWIFT"]),
+                "map": 11, "win": win, "pos": pos, "k": rnd.randint(0, 4) if sup else rnd.randint(1, 13) + 2 * win, "d": rnd.randint(1, 9),
+                "a": rnd.randint(8, 24) if sup else rnd.randint(2, 13), "dmg": int(mins * rnd.randint(260, 480) if sup else mins * rnd.randint(520, 1250)),
+                "taken": int(mins * rnd.randint(450, 1000)), "heal": rnd.randint(1500, 9000), "gold": int(mins * (rnd.randint(260, 320) if sup else rnd.randint(360, 480))),
+                "lvl": min(18, int(mins / 2) + 2), "items": rnd.sample([3031, 3094, 6672, 3036, 3072, 3006], 5) + [0, 3363],
+                "double": rnd.randint(0, 2), "triple": int(rnd.random() < .15), "quadra": int(rnd.random() < .04), "penta": int(rnd.random() < .01),
+                "mit": int(mins * rnd.randint(250, 900)), "cc": rnd.randint(5, 45), "ccTime": rnd.randint(30, 300), "healed": 1, "spree": rnd.randint(0, 9),
+                "cs": int(mins * (rnd.uniform(.6, 1.6) if sup else rnd.uniform(5.2, 8.8))), "vision": int(mins * (rnd.uniform(1.6, 3) if sup else rnd.uniform(.5, 1.1))),
+                "wards": rnd.randint(5, 30), "turret": 0 if sup else rnd.randint(0, 9000), "obj": rnd.randint(0, 22000)}
+            when -= rnd.choice([38, 44, 52]) * 60000 if rnd.random() < .6 else rnd.uniform(.6, 3) * 86400000
+        self.ranked = {"SOLO": {"tier": "EMERALD", "division": "II", "lp": 64, "wins": 58, "provisional": False},
+                       "FLEX": {"tier": "GOLD", "division": "I", "lp": 21, "wins": 12, "provisional": False}}
+        return out
+
+    def ranked_stats(self):
+        return self.ranked
 
     def champ_selects(self):
         return getattr(self, "cs_data", {})
@@ -1591,7 +1833,7 @@ class DemoSource(LiveSource):
             self.mates = {}
             mains = {"demo-1": [157, 238, 103], "demo-2": [412, 86], "demo-3": [99, 1, 51], "demo-4": [103, 22]}
             pool = list(self.champs)
-            for m in self.matches.values():
+            for m in self.book().values():
                 gid = str(m["id"])
                 row = [{"puuid": p, "name": n, "tag": t,
                         "champ": rnd.choice(mains[p]) if rnd.random() < .6 else rnd.choice(pool)}
@@ -1620,7 +1862,9 @@ class DemoSource(LiveSource):
     def game_detail(self, game_id):
         """Falske detaljer: din egen række fra den gemte kamp + 9 tilfældige spillere."""
         import random
-        m = next(x for x in self.matches.values() if x["id"] == game_id)
+        m = next(x for x in self.book().values() if x["id"] == game_id)
+        if m.get("pos"):
+            return self.demo_rift_detail(m)
         rnd = random.Random(game_id)
         others = rnd.sample([c for c in self.champs if c != m["champ"]], 9)
         names = ["Poro Enjoyer", "Snowball King", "Bridge Troll", "Abyss Walker", "Frost Bite",
@@ -1637,19 +1881,73 @@ class DemoSource(LiveSource):
                             "lvl": rnd.randint(14, 18), "items": rnd.sample([3031, 3089, 3157, 6672, 3071, 3053, 3111, 3006], 6) + [0]})
         return {"gameId": game_id, "duration": m["dur"], "mode": m["mode"], "time": m["time"], "players": players}
 
+    def demo_rift_detail(self, m):
+        import random
+        rnd = random.Random(m["id"])
+        names = ["Baron Buff", "Ward Wizard", "Dive Coach", "Jungle Gap", "Roam Timer", "Cannon Minion", "Blue Trinket", "Topside Tom", "Gank Pls"]
+        usual = {"TOP": [122, 86, 54, 92], "JUNGLE": [64, 11, 254, 121], "MIDDLE": [103, 157, 238, 61], "BOTTOM": [22, 51, 222, 145], "UTILITY": [412, 99, 117, 89]}
+        used, players, mins = {m["champ"]}, [], m["dur"] / 60
+        for team in (100, 200):
+            for pos in POSITIONS:
+                if team == 100 and pos == m["pos"]:
+                    players.append(dict({k: v for k, v in m.items() if k in ("champ", "win", "k", "d", "a", "dmg", "taken", "heal", "gold", "lvl", "items",
+                                         "mit", "cc", "turret", "obj", "cs", "vision", "wards", "pos")}, team=100, name="Dig", tag="DEMO", me=True))
+                    continue
+                c = rnd.choice([x for x in usual[pos] if x not in used and x in self.champs] or [x for x in self.champs if x not in used])
+                used.add(c)
+                sup, win = pos == "UTILITY", m["win"] == (team == 100)
+                players.append({"champ": c, "team": team, "win": win, "pos": pos, "name": names.pop(0), "tag": "EUW", "me": False,
+                    "k": rnd.randint(0, 3) if sup else rnd.randint(1, 10) + 2 * win, "d": rnd.randint(2, 9), "a": rnd.randint(8, 20) if sup else rnd.randint(2, 11),
+                    "dmg": int(mins * rnd.randint(250, 450) if sup else mins * rnd.randint(500, 1100)), "taken": int(mins * rnd.randint(450, 1000)),
+                    "heal": rnd.randint(1000, 9000), "gold": int(mins * (290 if sup else rnd.randint(350, 460))), "lvl": min(18, int(mins / 2) + 2),
+                    "items": rnd.sample([3031, 3094, 6672, 3036, 3072, 3157, 3089, 3071], 5) + [0, 3363], "mit": int(mins * rnd.randint(250, 900)),
+                    "cc": rnd.randint(5, 45), "turret": 0 if sup else rnd.randint(0, 7000), "obj": rnd.randint(0, 30000) if pos == "JUNGLE" else rnd.randint(0, 9000),
+                    "cs": int(mins * (1.2 if sup else rnd.uniform(5, 8.5))), "vision": int(mins * (2.2 if sup else rnd.uniform(.5, 1.1))), "wards": 10})
+        return {"gameId": m["id"], "duration": m["dur"], "mode": m["mode"], "time": m["time"], "players": players}
+
+    def demo_draft(self):
+        row = lambda c, pos, hover=False, me=False: {"champ": c, "pos": pos, "hover": hover, "me": me}
+        return {"team": [row(86, "TOP"), row(64, "JUNGLE"), row(103, "MIDDLE", True), row(0, "BOTTOM", True, True), row(412, "UTILITY")],
+                "enemy": [row(122, None), row(254, None), row(238, None), row(0, None, True), row(0, None, True)],
+                "bans": [157, 555, 11, 350, 121], "enemyBans": [119, 84, 517, 89, 777], "pos": "BOTTOM", "mine": 0}
+
+    def moving_select(self):
+        """--moving: en ARAM champ select, hvor der byttes med bænken hvert andet sekund, som i en
+        rigtig. Samme forløb for alle, der spørger på samme tidspunkt."""
+        import random
+        now = time.time() / 2
+        rnd = random.Random(int(now // 40))
+        pool = [c for c in (22, 99, 157, 86, 64, 10, 11, 12, 14, 1, 103, 412, 51, 54, 89, 61, 117, 222, 21, 53) if c in self.champs]
+        rnd.shuffle(pool)
+        options, team, bench = pool[:3], pool[3:7], []
+        for step in range(int(now % 40)):
+            if len(bench) < 8 and rnd.random() < .45 and len(pool) > 7 + len(bench):
+                bench.append(pool[7 + len(bench)])           # en holdkammerat valgte: resten ryger på bænken
+            elif bench:
+                side = options if rnd.random() < .25 else team
+                i, j = rnd.randrange(len(side)), rnd.randrange(len(bench))
+                side[i], bench[j] = bench[j], side[i]
+        return [("Vælg mellem", options), ("Bænken", bench), ("Holdkammerater (kan byttes)", team)]
+
+    def champ_positions(self):
+        data = load_json(os.path.join(DATA_DIR, "positions.json")) or {"22": ["BOTTOM", "UTILITY"], "51": ["BOTTOM"], "222": ["BOTTOM"], "145": ["BOTTOM"], "81": ["BOTTOM"], "202": ["BOTTOM"]}
+        return {int(c): r for c, r in data.items()}
+
     def poll(self):
         self.sync_matches()
         if self.lcu is None:
             self.connect()
+        rift = "--rift" in sys.argv
+        self.kind = None if "--lobby" in sys.argv and not rift else "sr" if rift else "aram"
         if "--postgame" in sys.argv:
-            last = max(self.matches.values(), key=lambda m: m["time"])
+            last = max(self.book("sr" if rift else "aram").values(), key=lambda m: m["time"])
             self.current_game_id, self.current_champ = last["id"], last["champ"]
             return {"status": "Kampen er slut (DEMO)", "summary": self.summary(),
                     "overview": list(self.champs), "phase": "EndOfGame"}
         if "--ingame" in sys.argv:
             self.current_champ = 22
             state = {"status": "I kamp (DEMO)", "summary": self.summary(),
-                     "overview": list(self.champs), "phase": "InProgress", "live": demo_live(self.champs)}
+                     "overview": list(self.champs), "phase": "InProgress", "live": demo_live(self.champs, rift)}
             if self.game_pause:
                 state["live"], state["paused"] = None, True
             if self.build_enabled:
@@ -1661,6 +1959,13 @@ class DemoSource(LiveSource):
         if "--lobby" in sys.argv:
             return {"status": "I lobby (DEMO)", "summary": self.summary(),
                     "overview": list(self.champs), "phase": "Lobby"}
+        if rift:
+            return {"status": "Champ select (DEMO)", "phase": "ChampSelect", "draft": self.demo_draft(),
+                    "sections": [("Din champion", []), ("Holdkammerater (kan byttes)", [86, 64, 103, 412])],
+                    "summary": self.summary(), "overview": list(self.champs)}
+        if "--moving" in sys.argv:
+            return {"status": "Champ select (DEMO)", "phase": "ChampSelect", "sections": self.moving_select(),
+                    "summary": self.summary(), "overview": list(self.champs)}
         return {"status": "Champ select (DEMO)",
                 "sections": [("Vælg mellem", [22, 99, 157]),
                              ("Bænken", [86, 238, 64, 10, 11, 12, 13, 14]),
@@ -1668,20 +1973,28 @@ class DemoSource(LiveSource):
                 "summary": self.summary(), "overview": list(self.champs)}
 
 
-def demo_live(champs):
+def demo_live(champs, rift=False):
     """Falske live-data til demoen: en kamp der tikker af sted. Hændelserne kommer fra en fast
     strøm (samme seed), så kills, tårne og kill-feed hænger sammen og nye hændelser dukker op
     løbende - præcis som i en rigtig kamp."""
     import random
-    t = int(time.time()) % 1500 + 60
+    epic = rift and "--epic" in sys.argv          # over 100 minutter: tester, at de største tal kan være der
+    hour = epic or (rift and "--hour" in sys.argv)    # en kamp på over en time
+    late = hour or (rift and "--late" in sys.argv)    # en lang kamp, hvor det ene hold har taget næsten alt
+    t = int(time.time()) % 900 + (6120 if epic else 3720 if hour else 2460) if late else int(time.time()) % 1500 + 60
     ids = [22, 1, 103, 412, 51, 99, 157, 86, 238, 64]
+    if rift:                              # holdene i rollernes rækkefølge; mig selv i bot
+        ids = [86, 64, 103, 22, 412, 122, 254, 238, 51, 99]
+    my = 3 if rift else 0
+    objectives = {"ORDER": {}, "CHAOS": {}}
+    drakes = ["Fire", "Water", "Earth", "Air", "Hextech"]
     names = ["Dig", "Poro Enjoyer", "Snowball King", "Bridge Troll", "Abyss Walker",
              "Frost Bite", "Mayhem Max", "Ice Queen", "Kite Runner", "Nexus Ninja"]
     stream = random.Random(7)
     events, kills, deaths, towers = [], [0] * 10, [0] * 10, {"ORDER": 0, "CHAOS": 0}
     now, eid = 20, 0
     while True:
-        now += stream.randint(7, 16)
+        now += stream.randint(7, 16) * (3 if late else 1)
         if now >= t:
             break
         side = 0 if stream.random() < .55 else 5
@@ -1690,6 +2003,20 @@ def demo_live(champs):
         if r < .08 and towers[team] < 5:   # ARAM har 4 tårne og 1 inhibitor pr. hold
             towers[team] += 1
             events.append({"type": "TurretKilled", "id": eid, "time": now, "killer": 0, "victim": 0, "streak": 0, "team": team})
+            eid += 1
+            continue
+        if rift and .08 <= r < .17:
+            kind = "DragonKill" if r < .13 else "BaronKill" if now > 1200 else "HordeKill" if now < 600 else "HeraldKill"
+            got = objectives[team]
+            ev = {"type": kind, "id": eid, "time": now, "killer": ids[side + 1], "victim": 0, "streak": 0, "team": team}
+            if kind == "DragonKill":
+                ev["dragon"] = "Elder" if max(o.get("dragon", 0) for o in objectives.values()) >= 4 else drakes[eid % 5]
+                got["dragon"] = got.get("dragon", 0) + 1
+                got.setdefault("dragons", []).append(ev["dragon"])
+            else:
+                key = OBJECTIVE_EVENTS[kind]
+                got[key] = got.get(key, 0) + 1
+            events.append(ev)
             eid += 1
             continue
         n = 1 if r < .74 else 2 if r < .87 else 3 if r < .94 else 4 if r < .98 else 5
@@ -1707,6 +2034,15 @@ def demo_live(champs):
             events.append({"type": "Ace", "id": eid, "time": now, "killer": 0, "victim": 0, "streak": 0, "team": team})
             eid += 1
     team_kills = [sum(kills[:5]), sum(kills[5:])]
+    if late:
+        objectives = {"ORDER": {"dragon": 2, "dragons": ["Earth", "Air"], "herald": 1},
+                      "CHAOS": {"dragon": 6, "dragons": ["Fire", "Earth", "Water", "Hextech", "Elder", "Elder"], "baron": 3, "grubs": 3}}
+    if hour:
+        objectives = {"ORDER": {"dragon": 5, "dragons": ["Earth", "Air", "Water", "Elder", "Elder"], "baron": 2, "herald": 1},
+                      "CHAOS": {"dragon": 8, "dragons": ["Fire", "Earth", "Water", "Hextech"] + ["Elder"] * 4, "baron": 5, "atakhan": 1, "grubs": 3}}
+    if epic:
+        objectives = {"ORDER": {"dragon": 7, "dragons": ["Earth", "Air", "Water"] + ["Elder"] * 4, "baron": 6, "herald": 1},
+                      "CHAOS": {"dragon": 14, "dragons": ["Fire", "Earth", "Water", "Hextech"] + ["Elder"] * 10, "baron": 11, "atakhan": 1, "grubs": 3}}
     rnd = random.Random(t // 20)
     players = []
     for i, cid in enumerate(ids):
@@ -1714,9 +2050,10 @@ def demo_live(champs):
         n_items = min(6, 1 + t // 220)
         players.append({"champ": cid, "name": names[i], "team": "ORDER" if i < 5 else "CHAOS",
                         "level": min(18, 6 + t // 120 + pr.randint(-1, 1)), "dead": rnd.random() < .12,
-                        "respawn": rnd.randint(5, 30), "me": i == 0, "k": kills[i], "d": deaths[i],
-                        "a": int(team_kills[i // 5] * .45) + i % 3, "cs": t // 18 + pr.randint(-6, 6),
+                        "respawn": rnd.randint(5, 30), "me": i == my, "k": kills[i], "d": deaths[i],
+                        "a": int(team_kills[i // 5] * .45) + i % 3, "cs": t // (6 if epic else 8 if hour else 18) + pr.randint(-6, 6),
                         "items": pr.sample([3006, 3031, 6672, 3046, 3072, 3036, 3089, 3157, 3020, 3153], 6)[:n_items],
-                        "worth": int(t * 5.2 + kills[i] * 300 + pr.randint(0, 400))})
-    return {"time": t, "mode": "ARAM", "gold": rnd.randint(300, 2500), "level": players[0]["level"],
-            "players": players, "events": events[-10:], "towers": towers}
+                        "worth": int(t * 5.2 + kills[i] * 300 + pr.randint(0, 400)),
+                        **({"pos": POSITIONS[i % 5]} if rift else {})})
+    return {"time": t, "mode": "CLASSIC" if rift else "ARAM", "gold": rnd.randint(300, 2500), "level": players[my]["level"],
+            "players": players, "events": events[-10:], "towers": towers, **({"kind": "sr", "objectives": objectives} if rift else {})}

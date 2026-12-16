@@ -3,12 +3,13 @@
 // (galleri med alle skins og hvor meget du har spillet med hvert) og Kampe.
 
 let cd = null;
-const RADAR_AXES = () => [["kills", "Kills", "/10 min"], ["dmg", T("Skade", "Damage"), "/min"], ["assists", "Assists", "/10 min"],
+const RADAR_AXES = () => isRift() ? [["kills", "Kills", "/10 min"], ["dmg", T("Skade", "Damage"), "/min"], ["assists", "Assists", "/10 min"],
+  ["vision", "Vision", "/min"], ["cs", "Minions", "/min"], ["survival", T("Overlevelse", "Survival"), ""]] : [["kills", "Kills", "/10 min"], ["dmg", T("Skade", "Damage"), "/min"], ["assists", "Assists", "/10 min"],
   ["heal", "Heal", "/min"], ["taken", "Tank", "/min"], ["survival", T("Overlevelse", "Survival"), ""]];
 
 function radarLabels(r) {
   return RADAR_AXES().map(([k, name, unit]) => ({ name,
-    value: !r ? "" : k === "survival" ? `${dec(r.raw.deaths, 1)} ${T("dødsfald", "deaths")}` : `${k === "kills" || k === "assists" ? dec(r.raw[k], 1) : fmt(r.raw[k])} ${unit}` }));
+    value: !r ? "" : k === "survival" ? `${dec(r.raw.deaths, 1)} ${T("dødsfald", "deaths")}` : `${k === "cs" || k === "vision" ? dec(r.raw[k], 1) : k === "kills" || k === "assists" ? dec(r.raw[k], 1) : fmt(r.raw[k])} ${unit}` }));
 }
 const radarAxes = r => r && RADAR_AXES().map(([k]) => r.axes[k]);
 
@@ -113,7 +114,7 @@ function setHeroSkin(id, d, sid, swap) {
 }
 
 function emptyChamp(c) {
-  return `<section class="card rv empty"><h3>${T(`Ingen gemte ARAM-kampe med ${c.name}`, `No saved ARAM games with ${c.name}`)}</h3>
+  return `<section class="card rv empty"><h3>${isRift() ? T(`Ingen gemte Rift-kampe med ${c.name}`, `No saved Rift games with ${c.name}`) : T(`Ingen gemte ARAM-kampe med ${c.name}`, `No saved ARAM games with ${c.name}`)}</h3>
     <p>${T(`Spil en kamp med ${c.name}, mens appen er åben, så dukker statistik, grafer og match history op her.`,
       `Play a game with ${c.name} while the app is open, and stats, charts and match history show up here.`)}</p></section>`;
 }
@@ -166,7 +167,8 @@ function drawChampTab(id, animate) {
     d.awards && d.awards.games
       ? ["MVP / SVP", `<span class="mvpc">${d.awards.mvp}</span><i>/</i><span class="svpc">${d.awards.svp}</span>`, T(`score ${dec(d.awards.avgScore, 1)} · nr. ${dec(d.awards.avgRank, 1)} på holdet i snit`, `score ${dec(d.awards.avgScore, 1)} · #${dec(d.awards.avgRank, 1)} on the team on average`), "", ""]
       : [T("Gns. varighed", "Avg. duration"), dur(s.avgDur), `${longDur(s.totalDur)} ${T("i alt", "in total")}`, "", ""],
-    ["Penta / quadra", `${s.pentas} / ${s.quadras}`, `${s.triples} triple kills`, "", ""],
+    d.rift ? [T("Minions pr. minut", "Minions per minute"), dec(d.rift.csMin, 1), `${dec(d.rift.visionMin, 1)} ${T("vision pr. minut", "vision per minute")}`, "", ""]
+      : ["Penta / quadra", `${s.pentas} / ${s.quadras}`, `${s.triples} triple kills`, "", ""],
   ];
   const style = d.style || {};
   const styleRows = [[T("Skade", "Damage"), style.damage], [T("Holdbarhed", "Durability"), style.durability], ["Crowd control", style.crowdControl],

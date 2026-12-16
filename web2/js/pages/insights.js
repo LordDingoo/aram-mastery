@@ -21,9 +21,11 @@ const ARCHETYPES = {
   assists: ["Dirigenten", "The Conductor", "Du er med i alt, hvad dit hold laver.", "You are part of everything your team does."],
   heal: ["Livlinen", "The Lifeline", "Du holder dig selv og holdet i live længere end de fleste.", "You keep yourself and your team alive longer than most."],
   taken: ["Bolværket", "The Bulwark", "Du står forrest og tager imod, så de andre kan arbejde.", "You stand in front and take it, so the others can work."],
-  survival: ["Den Uhåndgribelige", "The Untouchable", "Du dør sjældnere end de fleste på broen.", "You die less than most on the bridge."],
+  cs: ["Høsteren", "The Harvester", "Ingen minion slipper forbi dig, og guldet følger med.", "No minion gets past you, and the gold follows."],
+  vision: ["Vogteren", "The Watcher", "Du ser dem komme, før de selv ved det.", "You see them coming before they know it themselves."],
+  survival: ["Den Uhåndgribelige", "The Untouchable", "Du dør sjældnere end de fleste.", "You die less than most."],
 };
-const AXIS_WORD = () => ({ kills: "kills", dmg: T("skade", "damage"), assists: "assists", heal: "heal", taken: T("skade taget", "damage taken"), survival: T("overlevelse", "survival") });
+const AXIS_WORD = () => ({ kills: "kills", dmg: T("skade", "damage"), assists: "assists", heal: "heal", taken: T("skade taget", "damage taken"), survival: T("overlevelse", "survival"), cs: "minions", vision: "vision" });
 
 function archetype(r) {
   const order = Object.entries(r.axes).sort((a, b) => b[1] - a[1]);
@@ -163,7 +165,7 @@ function drawInsights(d, first) {
   const ins = d.insights, s = d.summary;
   if (!ins) {
     paint(`<section class="card rv empty"><h3>${T("Ingen kampe at kigge på endnu", "No games to look at yet")}</h3>
-      <p>${T("Spil nogle ARAM-kampe med appen åben, så fylder siden sig selv.", "Play some ARAM games with the app open and this page fills itself.")}</p></section>`, first);
+      <p>${isRift() ? T("Spil nogle Rift-kampe med appen åben, så fylder siden sig selv.", "Play some Rift games with the app open and this page fills itself.") : T("Spil nogle ARAM-kampe med appen åben, så fylder siden sig selv.", "Play some ARAM games with the app open and this page fills itself.")}</p></section>`, first);
     return;
   }
   setSub(T(`Bygger på ${fmt(s.games)} gemte kampe siden ${shortDate(d.firstGame)} med ${d.champions} forskellige champions`,
@@ -171,11 +173,11 @@ function drawInsights(d, first) {
   const arch = archetype(ins.radar), t = ins.totals;
   const activeDays = Object.keys(ins.days).length;
   const modes = Object.entries(ins.modes).sort((a, b) => b[1][0] - a[1][0]);
-  const modeColor = { ARAM: "#dcbb72", KIWI: "#b08cff" };
+  const modeColor = { ARAM: "#dcbb72", KIWI: "#b08cff", SOLO: "#dcbb72", FLEX: "#5aa2ff", NORMAL: "#8fe06a", SWIFT: "#b08cff", CLASH: "#ff6477" };
   const maxItem = Math.max(...ins.items.map(i => i.games), 1);
   const multi = [["Double", t.double, ""], ["Triple", t.triple, "hex"], ["Quadra", t.quadra, "violet"], ["Penta", t.penta, "gold"]];
   const totals = [[T("Kills", "Kills"), fmt(t.k)], [T("Assists", "Assists"), fmt(t.a)], [T("Dødsfald", "Deaths"), fmt(t.d)], [T("Skade uddelt", "Damage dealt"), short(t.dmg)],
-    [T("Skade taget", "Damage taken"), short(t.taken)], ["Heal", short(t.heal)], [T("Guld tjent", "Gold earned"), short(t.gold)], [T("Tid på broen", "Time on the bridge"), longDur(t.dur)]];
+    [T("Skade taget", "Damage taken"), short(t.taken)], ["Heal", short(t.heal)], [T("Guld tjent", "Gold earned"), short(t.gold)], [isRift() ? T("Tid på Rift", "Time on the Rift") : T("Tid på broen", "Time on the bridge"), longDur(t.dur)]];
   const bd = ins.bestDay, bdDate = new Date(bd.day + "T12:00:00");
   paint(`
     <div class="grid12">
@@ -186,7 +188,7 @@ function drawInsights(d, first) {
       </section>
       <div class="s7 stack">
         <section class="card rv">
-          <div class="card-h"><h3>${T("Kalender", "Calendar")}</h3><span class="hint">${T(`${activeDays} dage med ARAM`, `${activeDays} days with ARAM`)} · ${T("flest på én dag", "most in a day")}: <b>${bd.games}</b> (${bdDate.getDate()}. ${MONTHS()[bdDate.getMonth()]})</span></div>
+          <div class="card-h"><h3>${T("Kalender", "Calendar")}</h3><span class="hint">${T(`${activeDays} dage med ${isRift() ? "Rift" : "ARAM"}`, `${activeDays} days with ${isRift() ? "Rift" : "ARAM"}`)} · ${T("flest på én dag", "most in a day")}: <b>${bd.games}</b> (${bdDate.getDate()}. ${MONTHS()[bdDate.getMonth()]})</span></div>
           ${heatmapHTML(ins.days, 30)}
           <div class="hm-legend"><span>${T("Færre", "Less")}</span><i class="hm-0"></i><i class="hm-1"></i><i class="hm-2"></i><i class="hm-3"></i><i class="hm-4"></i><span>${T("Flere kampe", "More games")}</span></div>
         </section>
@@ -196,6 +198,7 @@ function drawInsights(d, first) {
         </section>
       </div>
     </div>
+    ${riftInsightsHTML(d.rift)}
     ${awardsHTML(d)}
     <div class="grid12">
       <section class="card s3 rv">
@@ -232,8 +235,8 @@ function drawInsights(d, first) {
       </div>
     </div>
     <div class="grid12">
-      <div class="s6 stack"><div class="sec rv">${T("Spillet med", "Played with")}</div>${duosHTML(d.mates)}<div id="mates-box">${matesHTML(d)}</div></div>
-      <div class="s6 stack"><div class="sec rv">${T("Bænken", "The bench")}</div>${rerollHTML(d)}</div>
+      <div class="${isRift() ? "s12" : "s6"} stack"><div class="sec rv">${T("Spillet med", "Played with")}</div>${duosHTML(d.mates)}<div id="mates-box">${matesHTML(d)}</div></div>
+      ${isRift() ? "" : `<div class="s6 stack"><div class="sec rv">${T("Bænken", "The bench")}</div>${rerollHTML(d)}</div>`}
     </div>`, first);
   bindSeg("when-pick", v => { insWhen = v; $("#when").innerHTML = whenHTML(ins); });
   drawScoreChart(d);

@@ -54,6 +54,9 @@ def summary(games):
         "totalDur": sum(m["dur"] for m in games),
         "pentas": sum(m["penta"] for m in games), "quadras": sum(m["quadra"] for m in games),
         "triples": sum(m["triple"] for m in games),
+        # Kun Rift-kampe har minions og vision
+        **({"avgCs": sum(m["cs"] for m in games) / n, "avgVision": sum(m.get("vision", 0) for m in games) / n}
+           if all("cs" in m for m in games) else {}),
     }
 
 
@@ -133,6 +136,7 @@ def dashboard(games):
         "bestPerforming": best_performing(table),
         "records": records(games),
         "recent": [brief(m) | {"dur": m["dur"], "items": m["items"], "mode": m["mode"]}
+                   | {k: m[k] for k in ("pos", "cs", "vision") if k in m}
                    for m in sorted(games, key=lambda m: -m["time"])[:5]],
         "champions": len(table),
     }
@@ -426,6 +430,65 @@ ACH_DEFS = [
      lambda g, x: _cumulative(x["selects"], lambda r: len(r.get("fromBench", [])))),
 ]
 
+# ---- Summoner's Rift: de samme målinger, hvor de giver mening, med tærskler der passer til Rift
+# (færre kills og mindre skade end i ARAM) - og egne om minions, vision, objectives og roller.
+
+def _rift_defs():
+    base = {d[0]: d for d in ACH_DEFS}
+
+    def like(aid, tiers=None, desc=None, name=None):
+        d = list(base[aid])
+        d[5], d[4], d[2] = tiers or d[5], desc or d[4], name or d[2]
+        return tuple(d)
+
+    def role(aid, name, icon, pos, desc):
+        return (aid, "Roller", name, icon, desc, [1, 10, 25, 50, 100, 250],
+                lambda g, x: _cumulative(g, lambda m: 1 if m["win"] and m.get("pos") == pos else 0))
+
+    per_min = lambda m: round(m.get("cs", 0) / (m["dur"] / 60), 1) if m["dur"] else 0
+    return [
+        like("pentakill", [1, 2, 5, 10, 25]), like("quadrakill", [1, 5, 10, 25, 50]), like("triplekill", [1, 10, 25, 50, 100, 250]),
+        like("doublekill", [5, 25, 50, 100, 250, 500]),
+        like("killer"), like("kill_frenzy", [5, 10, 15, 20, 25, 30]), like("big_kda"), like("deathless"), like("spree", [3, 5, 8, 10, 15]),
+        like("damage_dealer", [20000, 30000, 40000, 50000, 70000]), like("damage_total", [250000, 1000000, 2500000, 5000000, 10000000]),
+        like("gold", [10000, 13000, 16000, 19000, 22000]),
+        ("cs_game", "Farm", "Høstkarl", "blade", "Tag {n} minions i én kamp.", [100, 150, 200, 250, 300, 400],
+         lambda g, x: _peak(g, lambda m: m.get("cs", 0))),
+        ("cs_min", "Farm", "Farm-maskine", "gem", "Tag {n} minions i minuttet i en kamp.", [5, 6, 7, 8, 9, 10],
+         lambda g, x: _peak(g, per_min)),
+        ("cs_total", "Farm", "Høst", "stars", "Tag {n} minions i alt.", [1000, 5000, 10000, 25000, 50000],
+         lambda g, x: _cumulative(g, lambda m: m.get("cs", 0))),
+        ("vision_game", "Vision", "Altseende", "target", "Få en vision score på {n} i én kamp.", [20, 35, 50, 75, 100],
+         lambda g, x: _peak(g, lambda m: m.get("vision", 0))),
+        ("vision_total", "Vision", "Fyrtårnet", "stars", "Få en vision score på {n} i alt.", [250, 1000, 2500, 5000, 10000],
+         lambda g, x: _cumulative(g, lambda m: m.get("vision", 0))),
+        ("objectives", "Objectives", "Dragedræber", "flame", "Lav {n} skade på objectives i én kamp.", [10000, 20000, 30000, 45000, 60000],
+         lambda g, x: _peak(g, lambda m: m.get("obj", 0))),
+        ("turrets", "Objectives", "Rambukken", "burst", "Lav {n} skade på tårne i én kamp.", [3000, 6000, 10000, 15000, 20000],
+         lambda g, x: _peak(g, lambda m: m.get("turret", 0))),
+        like("assists"), like("assist_frenzy", [10, 15, 20, 25, 30]), like("cc_game", [20, 35, 50, 75, 100]),
+        like("tank", [25000, 35000, 45000, 60000, 80000]), like("mitigated", [20000, 35000, 50000, 75000, 100000]),
+        role("role_top", "Øens konge", "crown", "TOP", "Vind {n} kampe i top."),
+        role("role_jungle", "Junglens herre", "phoenix", "JUNGLE", "Vind {n} kampe i junglen."),
+        role("role_mid", "Midtpunktet", "penta", "MIDDLE", "Vind {n} kampe i mid."),
+        role("role_bot", "Carryen", "blade", "BOTTOM", "Vind {n} kampe i bot."),
+        role("role_support", "Skytsenglen", "laurel", "UTILITY", "Vind {n} kampe som support."),
+        ("flexible", "Roller", "Vikaren", "cards", "Vind kampe i {n} forskellige roller.", [1, 2, 3, 4, 5],
+         lambda g, x: _distinct([m for m in g if m["win"]], lambda m: m.get("pos"))),
+        like("unstoppable"), like("comeback"), like("wins", desc="Vind {n} kampe på Summoner's Rift."),
+        ("ranked", "Sejre", "Klatreren", "bridge3", "Vind {n} ranked-kampe.", [1, 10, 25, 50, 100, 250],
+         lambda g, x: _cumulative(g, lambda m: 1 if m["win"] and m["mode"] in ("SOLO", "FLEX") else 0)),
+        like("speedrun", [25, 22, 20, 18, 16]),
+        like("jack", [5, 15, 30, 60, 100], "Spil {n} forskellige champions på Summoner's Rift."),
+        like("specialist", desc="Spil {n} kampe med én champion."), like("skins"),
+        like("games", desc="Spil {n} kampe på Summoner's Rift."), like("hours", desc="Spil {n} timer på Summoner's Rift."),
+        like("marathon", [30, 35, 40, 45, 50]), like("daily", [3, 5, 8, 10, 15], "Spil {n} kampe på én dag."),
+    ]
+
+
+RIFT_DEFS = _rift_defs()
+
+
 # Gamle (1.x/2.0.0) achievement-id'er -> (nyt id, level), så tidligere oplåsninger bevares
 LEGACY = {"first_blood": ("killer", 1), "pentakill": ("pentakill", 1), "unstoppable": ("unstoppable", 4),
           "comeback": ("comeback", 2), "damage_dealer": ("damage_dealer", 4), "jack": ("jack", 2),
@@ -445,14 +508,14 @@ def migrate_legacy(unlocked):
     return levels
 
 
-def update_achievements(games, mastery, target, selects, stored, now_ms):
+def update_achievements(games, mastery, target, selects, stored, now_ms, defs=None):
     """Regner alle achievements ud og opdaterer stored ({id: {level: ms}}).
     mastery: {champ: (level, point)}; selects: liste af champ select-registreringer (med "time").
     Returnerer (liste til UI, nye [(id, level)]). Et opnået level forsvinder aldrig igen -
     undtagen "live"-achievements, der følger en værdi brugeren selv kan ændre (mastery-målet)."""
     extra = {"mastery": mastery, "target": target, "selects": selects}
     out, new = [], []
-    for d in ACH_DEFS:
+    for d in defs or ACH_DEFS:
         aid, cat, name, icon, desc, tiers, measure = d[:7]
         opts = d[7] if len(d) > 7 else {}
         lower, live = opts.get("lower", False), opts.get("live", False)
@@ -492,7 +555,7 @@ def update_achievements(games, mastery, target, selects, stored, now_ms):
 
 SINGULAR = {"kampe": "kamp", "champions": "champion", "pentakills": "pentakill", "quadra kills": "quadra kill",
             "triple kills": "triple kill", "double kills": "double kill", "kills": "kill", "assists": "assist",
-            "rerolls": "reroll", "skins": "skin", "timer": "time", "minutter": "minut"}
+            "rerolls": "reroll", "forskellige roller": "rolle", "skins": "skin", "timer": "time", "minutter": "minut"}
 
 
 def _describe(desc, n):

@@ -10,7 +10,7 @@ PAGES.live = {
     setHeader(PAGES.live.title(), "");
     if (kind === "ingame") return renderInGame(fresh);
     if (kind === "postgame") return renderPostgame(fresh);
-    return renderSelect(fresh);
+    return S.draft ? renderDraft(fresh) : renderSelect(fresh);
   },
 };
 
@@ -41,11 +41,12 @@ function renderSelect(fresh) {
     return `<div class="sec rv">${esc(SECTION_NAMES()[title] || title)}<small>${ids.length}</small></div>
       <div class="cgrid sm wave-zone${first ? " anim" : ""}">${ordered.map((id, i) => champCard(id, i, { badges: badgesFor(id) })).join("")}</div>`;
   }).join("");
-  paint(`<div id="cs-root" class="cs-layout">
+  const html = `<div id="cs-root" class="cs-layout">
     <div class="cs-side stack">${teamHTML(cs.team, cs.mine)}${priorityHTML(cands)}${recsHTML(cands, built)}</div>
-    <div class="cs-main stack">${ui.compare ? compareHTML(cands) : cards}</div></div>`, first);
+    <div class="cs-main stack">${ui.compare ? compareHTML(cands) : cards}</div></div>`;
+  if (first) paint(html, true); else morph($(".page", view), html);
   const btn = $("#compare-btn");
-  if (btn) btn.addEventListener("click", () => { ui.compare = !ui.compare; save("ui", ui); liveKey = ""; renderSelect(false); });
+  if (btn) btn.onclick = () => { ui.compare = !ui.compare; save("ui", ui); liveKey = ""; renderSelect(false); };
   fitSelect();
 }
 
@@ -218,6 +219,7 @@ function tickClock() {
 function setClockText(el, text) {
   if (el.dataset.t === text) return;
   el.dataset.t = text;
+  el.classList.toggle("long", text.length > 5);      // over 100 minutter: mindre cifre, så banneret ikke knækker
   el.innerHTML = [...text].map(ch => `<i${ch === ":" ? ' class="c"' : ""}>${ch}</i>`).join("");
 }
 setInterval(tickClock, 200);
@@ -245,39 +247,36 @@ function renderInGame(fresh) {
   // Uret og dine tal: kun tekst, ingen ny tegning
   if ($("#ig-clock-t")) {
     syncClock(L);
-    $("#ig-mode").textContent = L && L.mode === "KIWI" ? "ARAM: Mayhem" : "ARAM";
-    $("#ig-me").innerHTML = me ? `
+    $("#ig-mode").textContent = (L ? L.kind === "sr" : isRift()) ? "Summoner's Rift" : L && L.mode === "KIWI" ? "ARAM: Mayhem" : "ARAM";
+    morph($("#ig-me"), me ? `
       <div><small>KDA</small><b>${me.k}<i>/</i>${me.d}<i>/</i>${me.a}</b></div>
       <div><small>Level</small><b>${me.level}</b></div>
       <div data-tip="${CS_TIP()}"><small>CS</small><b>${csText(me.cs)}</b></div>
-      <div><small>${T("Guld", "Gold")}</small><b>${fmt(L.gold)}</b></div>` : "";
+      <div><small>${T("Guld", "Gold")}</small><b>${fmt(L.gold)}</b></div>` : "");
     $("#ig-me").hidden = !me;
   }
   const key = JSON.stringify([L && { ...L, time: 0, gold: 0 }, S.build, liveCtx.records != null, LANG, S.paused]);
   if (key === liveKey) return;
-  const first = liveKey === "";
   liveKey = key;
-  const body = $("#ig-body");
+  const body = $("#ig-body"), first = !body.childElementCount;
+  const draw = html => { if (first) { body.innerHTML = html; hydrate(body, true); } else morph(body, html); };
   if (!L && S.paused) {
     // Pause under kampen: appen spørger slet ikke spillet, og der er intet, der bevæger sig
-    body.innerHTML = `<section class="card empty"><h3>${T("Pause under kampen", "Paused during the game")}</h3><p>${T("Appen henter ingen live-tal, mens kampen kører, så den ikke bruger kræfter. Kampen dukker op her, når den er slut. Kan slås fra under Indstillinger.", "The app fetches no live numbers while the game is running, so it uses no power. The game shows up here when it is over. Can be turned off in Settings.")}</p></section>
-      ${huntBuildHTML(null)}`;
-    hydrate(body, first);
+    draw(`<section class="card empty"><h3>${T("Pause under kampen", "Paused during the game")}</h3><p>${T("Appen henter ingen live-tal, mens kampen kører, så den ikke bruger kræfter. Kampen dukker op her, når den er slut. Kan slås fra under Indstillinger.", "The app fetches no live numbers while the game is running, so it uses no power. The game shows up here when it is over. Can be turned off in Settings.")}</p></section>
+      ${huntBuildHTML(null)}`);
     return;
   }
   if (!L) {
     // Loading screen: spillet svarer endnu ikke på live-API'et
-    body.innerHTML = `<section class="card rv empty"><div class="spinner"></div><h3>Loading screen</h3><p>${T("Live-tallene dukker op, så snart kampen er i gang.", "The live numbers show up as soon as the game is running.")}</p></section>
-      ${huntBuildHTML(null)}`;
-    hydrate(body, first);
+    draw(`<section class="card rv empty"><div class="spinner"></div><h3>Loading screen</h3><p>${T("Live-tallene dukker op, så snart kampen er i gang.", "The live numbers show up as soon as the game is running.")}</p></section>
+      ${huntBuildHTML(null)}`);
     return;
   }
   const mine = L.players.filter(p => me && p.team === me.team), theirs = L.players.filter(p => !me || p.team !== me.team);
-  body.innerHTML = `<div class="grid12 ig-grid">
+  draw(`${objectivesHTML(L, me ? me.team : "ORDER")}<div class="grid12 ig-grid">
       <div class="s4 stack">${huntBuildHTML(me)}${S.build ? "" : liveMasteryHTML()}</div>
       <div class="s8 stack"><div class="sb">${teamBoard(T("Dit hold", "Your team"), mine, true)}${teamBoard(T("Modstandere", "Opponents"), theirs, false)}</div>${killFeedHTML(L.events)}</div>
-    </div>`;
-  hydrate(body, first);
+    </div>`);
 }
 
 function ingameHero(cid) {
@@ -323,7 +322,7 @@ function huntRows(me) {
   };
   const withChamp = T(`Din rekord med ${name}`, `Your record with ${name}`);
   if (r && r.mostKills) rows.push(bar("Kills", me.k, r.mostKills.value, withChamp));
-  else if (ra && ra.mostKills) rows.push(bar("Kills", me.k, ra.mostKills.value, T("Din rekord i ARAM", "Your record in ARAM")));
+  else if (ra && ra.mostKills) rows.push(bar("Kills", me.k, ra.mostKills.value, isRift() ? T("Din rekord på Rift", "Your record on the Rift") : T("Din rekord i ARAM", "Your record in ARAM")));
   if (r && r.mostAssists) rows.push(bar("Assists", me.a, r.mostAssists.value, withChamp));
   // Achievements der kan nås i denne kamp (målt i én kamp)
   const live = { kill_frenzy: me.k, assist_frenzy: me.a };
@@ -370,7 +369,7 @@ function teamBoard(title, players, mine) {
       ${ranked ? `<span class="pl-place p${p.place}" data-tip="${esc(LIVE_PLACE_TIP())}">${p.place || "–"}</span>` : ""}
       <div class="sb-icon"><div class="av"><img src="${icon(p.champ)}" alt=""></div><em>${p.level}</em>${p.dead ? `<span>${p.respawn}</span>` : ""}</div>
       <div class="sb-body">
-        <div class="sb-line"><span class="sb-name"><b>${esc(champName(p.champ))}</b>${p.carry ? `<span class="carry-tag">Carry</span>` : ""}</span><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
+        <div class="sb-line"><span class="sb-name">${posIcon(p.pos)}<b>${esc(champName(p.champ))}</b>${p.carry ? `<span class="carry-tag">Carry</span>` : ""}</span><span class="pl-kda">${p.k}/${p.d}/${p.a}</span></div>
         <div class="sb-line">${itemsHTML(p.items, 6)}<span class="sb-cs">${csText(p.cs)} cs</span></div>
       </div>
     </div>`).join("")}
@@ -391,6 +390,7 @@ function killFeedHTML(events) {
       const ours = e.team === myTeam;
       return `<b class="mk ${ours ? "kf-ours" : "kf-theirs"}">${e.type === "TurretKilled" ? T("Tårn faldet", "Tower down") : T("Inhibitor faldet", "Inhibitor down")}</b><span class="kf-arrow">${ours ? T("dit hold", "your team") : T("modstanderne", "the opponents")}</span>`;
     }
+    if (OBJ_EVENT[e.type]) return `<img src="${icon(e.killer)}" alt=""><img class="kf-obj" src="${objIcon(OBJ_EVENT[e.type], e.dragon)}" alt=""><b class="mk">${(e.dragon && drakeName(e.dragon)) || OBJ_NAME()[OBJ_EVENT[e.type]]}</b>`;      // farven i kanten viser holdet
     return `<img src="${icon(e.killer)}" alt=""><span class="kf-arrow">${T("dræbte", "killed")}</span><img src="${icon(e.victim)}" alt="">`;
   };
   const recent = [...events].sort((a, b) => b.time - a.time).slice(0, 6);
@@ -399,5 +399,5 @@ function killFeedHTML(events) {
   const fresh = new Set(events.map(tugKey).filter(k => !kfSeen.has(k)));
   events.forEach(e => kfSeen.add(tugKey(e)));
   return `<section class="card rv feed">
-    ${recent.map(e => `<div class="kf ${e.team === myTeam ? "ours" : "theirs"}${!first && fresh.has(tugKey(e)) ? " new" : ""}"><span class="kf-t">${clock(e.time)}</span>${line(e)}</div>`).join("")}</section>`;
+    ${recent.map(e => `<div data-k="${esc(tugKey(e))}" class="kf ${e.team === myTeam ? "ours" : "theirs"}${!first && fresh.has(tugKey(e)) ? " new" : ""}"><span class="kf-t">${clock(e.time)}</span>${line(e)}</div>`).join("")}</section>`;
 }

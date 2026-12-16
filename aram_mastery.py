@@ -14,6 +14,9 @@ Start:  python aram_mastery.py                  (rigtig klient - eller dine gemt
         python aram_mastery.py --demo --lobby   (falske data: oversigt)
         python aram_mastery.py --demo --ingame  (falske data: i kamp)
         python aram_mastery.py --demo --postgame
+        ... --moving                            (champ select i ARAM, hvor holdet bytter hele tiden)
+        ... --rift                              (demoen er på Summoner's Rift i stedet for ARAM)
+        ... --rift --ingame --late              (en lang Rift-kamp med soul, Elder og flere baroner; --hour: over en time, --epic: over 100 minutter)
         ... --ui classic | --ui new             (vælg brugerflade for denne kørsel)
         ... --serve 8777                        (kun serveren, ingen vindue - til udvikling)
 """
@@ -91,12 +94,17 @@ class Backend:
         if self.settings.get("build_mode") in ("champ", "random"):
             source.build_mode = self.settings["build_mode"]
         self.state = {"status": "Starter...", "connected": False}
-        self.achievements = []        # seneste beregning (til siden)
+        # Hvilken side appen viser: "aram" eller "sr" (Summoner's Rift). Skifter selv, når man går
+        # i lobby, champ select eller kamp, medmindre det er slået fra. Forskærmen vises, når
+        # appen åbnes, og man ikke allerede er i gang med noget.
+        self.side = self.settings.get("mode") if self.settings.get("mode") in core.KINDS else "aram"
+        self.seen_kind = None         # (det klienten sidst var i gang med, om det var en kamp)
+        self.ach = {k: [] for k in core.KINDS}   # seneste beregning pr. side
         self.toasts = []              # nyligt oplåste achievements (notifikation)
         self.celebrations = []        # mastery-stigninger der skal fejres
         self.postgame = None          # den kamp der lige er slut (til "efter kampen")
         self.last_phase = None
-        self.ach_key = None
+        self.ach_keys = {}
         self.updater = updater.Updater(core.VERSION)
         self.share = share.Share(self)
         self.friends = friends.Friends(self)
@@ -114,12 +122,18 @@ class Backend:
                 src = self.source
                 online = "overview" in st and (not st.get("offline") or st.get("viewing"))
                 self.profile.track(getattr(src, "live_id", None) if online else None, getattr(src, "live_me", None))
+                self.follow_kind(getattr(src, "kind", None), st.get("phase"))
                 self.track_phase(st.get("phase"))
                 self.check_mastery_ups()
                 self.check_achievements()
                 self.state = self.public_state(st)
+                self.poll_errors = 0
             except Exception as e:
-                self.state = {"status": f"Fejl: {e}", "connected": False}
+                # Et enkelt svar, der mangler (fx når champ select starter), må ikke rydde siden:
+                # den sidste tilstand bliver stående, til det er gået galt nogle gange i træk.
+                self.poll_errors = getattr(self, "poll_errors", 0) + 1
+                if self.poll_errors > 4 or not self.state.get("connected"):
+                    self.state = {"status": f"Fejl: {e}", "connected": False}
             # Pause under kampen: kun et kig på klienten i ny og næ, så kampens slutning opdages
             self.wake.wait(PAUSED_POLL_SECONDS if self.state.get("paused") else core.POLL_SECONDS)
             self.wake.clear()
@@ -128,17 +142,45 @@ class Backend:
         """Kig på klienten med det samme (fx når man har skiftet konto)."""
         self.wake.set()
 
+    # ---- ARAM eller Summoner's Rift
+
+    @property
+    def mode(self):
+        """Den side, der vises. Den klassiske brugerflade har kun ARAM."""
+        return "aram" if self.ui == "classic" else self.side
+
+    @property
+    def achievements(self):
+        """ARAM-achievements (bruges af deling og venner, der kun handler om ARAM)."""
+        return self.ach["aram"]
+
+    def follow_kind(self, kind, phase):
+        """Skifter side, når man begynder på noget nyt. Kun ved en ændring: vælger man selv den
+        anden side bagefter, får man lov at blive der, til champ select eller kampen starter."""
+        step = "game" if phase in core.IN_GAME else "select" if phase == "ChampSelect" else "lobby"
+        now = (kind, step) if kind else None
+        if now and now != self.seen_kind and self.settings.get("mode_auto", True):
+            self.set_side(kind)
+        self.seen_kind = now
+
+    def set_side(self, side):
+        if side in core.KINDS and side != self.side:
+            self.side = side
+            if not self.demo:
+                self.settings["mode"] = side
+                self.save_settings()
+
     # ---- kampe og statistik
 
-    def all_matches(self):
-        """Alle gemte ARAM-kampe med skin (hvis appen så det), nyeste først."""
+    def all_matches(self, kind="aram"):
+        """Alle gemte kampe fra "aram" eller "sr" med skin (hvis appen så det), nyeste først."""
         try:
             skins = self.source.load_skins()
         except Exception:
             skins = {}
         awards = self.awards()
         games = []
-        for m in getattr(self.source, "matches", {}).values():
+        for m in self.source.book(kind).values():
             a = awards.get(m["id"])
             games.append(dict(m, skin=skins.get(str(m["id"])), **(a["me"] if a else {})))
         return sorted(games, key=lambda m: -m["time"])
@@ -152,7 +194,7 @@ class Backend:
         if cached and cached[0] == key:
             return cached[1]
         out = {}
-        for m in list(getattr(src, "matches", {}).values()):
+        for m in list(src.book().values()):
             try:
                 a = insights.award(src.detail_cached(m["id"]))
             except Exception:
@@ -188,7 +230,8 @@ class Backend:
         return b.names
 
     def dashboard(self):
-        games = self.all_matches()
+        kind = self.mode
+        games = self.all_matches(kind)
         out = stats.dashboard(games)
         levels = self.mastery_levels()
         done = sum(1 for lv in levels.values() if lv >= core.TARGET_LEVEL)
@@ -207,12 +250,16 @@ class Backend:
                 out["matesPending"] = 0        # uden klienten kan resten ikke hentes lige nu
         except Exception:
             out["mates"], out["matesPending"] = [], 0
-        out["insights"] = insights.insights(games, item_names=self.item_names())
+        out["insights"] = insights.insights(games, item_names=self.item_names(), kind=kind)
+        out["mode"] = kind
+        if kind == "sr":
+            out["rift"] = insights.rift_summary(games)
+            out["ranked"] = self.source.ranked_stats()
         out["table"] = stats.champ_table(games)
         by_id = {m["id"]: m for m in games}
         for r in out["recent"]:                       # seneste kampe: MVP/SVP og score med
             m = by_id.get(r["id"], {})
-            r.update({k: m[k] for k in ("award", "score", "rank", "penta", "quadra", "triple") if k in m})
+            r.update({k: m[k] for k in ("award", "score", "rank", "place", "players", "penta", "quadra", "triple") if k in m})
         out["awards"] = insights.award_stats(games)
         out["detailsPending"] = self.details_pending()
         return out
@@ -224,11 +271,11 @@ class Backend:
 
     # ---- achievements
 
-    def ach_path(self):
+    def ach_path(self, kind="aram"):
         puuid = getattr(self.source, "puuid", None)
         if self.demo or not puuid:
             return None        # demo-data gemmes ikke
-        return os.path.join(core.DATA_DIR, f"achievements_{puuid}.json")
+        return os.path.join(core.DATA_DIR, f"achievements_{'rift_' if kind == 'sr' else ''}{puuid}.json")
 
     def check_achievements(self):
         """Regner achievements ud igen, når kampe, mastery eller mål har ændret sig."""
@@ -239,18 +286,22 @@ class Backend:
             selects = sorted(self.source.champ_selects().values(), key=lambda r: r.get("time", 0))
         except Exception:
             selects = []
-        key = (getattr(self.source, "matches_rev", 0), core.TARGET_LEVEL, len(selects),
-               tuple(sorted(mastery.items())))
-        if key == self.ach_key:
-            return
-        self.ach_key = key
-        path = self.ach_path()
+        for kind in core.KINDS:
+            key = (getattr(self.source, "matches_rev", 0), core.TARGET_LEVEL, len(selects),
+                   tuple(sorted(mastery.items())), getattr(self.source, "puuid", None))
+            if key != self.ach_keys.get(kind):
+                self.ach_keys[kind] = key
+                self.update_achievements(kind, mastery, selects)
+
+    def update_achievements(self, kind, mastery, selects):
+        rift = kind == "sr"
+        path = self.ach_path(kind)
         if path:
             saved = core.load_json(path)
-            if not saved:      # første gang: overtag ARAM Masterys oplåsninger (med datoer)
+            if not saved and not rift:      # første gang: overtag ARAM Masterys oplåsninger (med datoer)
                 saved = core.load_json(os.path.join(core.LEGACY_DIR, os.path.basename(path)))
         else:
-            saved = getattr(self, "demo_ach", {})
+            saved = getattr(self, "demo_ach", {}).get(kind, {})
         # Format 2 (levels). Fra det gamle format flyttes oplåsningerne over, og de nye
         # levels låses op i stilhed, så man ikke får en bunke notifikationer på én gang.
         silent = saved.get("format") != 2
@@ -260,8 +311,9 @@ class Backend:
                 levels.setdefault(aid, {}).update(lv)
         seen_before = set(levels)                # achievements appen har regnet på før
         achievements, new = stats.update_achievements(
-            self.all_matches(), mastery, core.TARGET_LEVEL, selects, levels, int(time.time() * 1000))
-        self.achievements = insights.with_english(achievements)
+            self.all_matches(kind), mastery, core.TARGET_LEVEL, selects, levels, int(time.time() * 1000),
+            defs=stats.RIFT_DEFS if rift else None)
+        self.ach[kind] = insights.with_english(achievements, kind)
         # Helt nye achievements (fx efter en opdatering) låses op i stilhed første gang.
         new = [(aid, lvl) for aid, lvl in new if aid in seen_before]
         data = {"format": 2, "levels": levels}
@@ -269,15 +321,15 @@ class Backend:
             if data != core.load_json(path):
                 core.save_json(path, data)
         else:
-            self.demo_ach = data
+            self.demo_ach = dict(getattr(self, "demo_ach", {}), **{kind: data})
         if new and not silent:
-            by_id = {a["id"]: a for a in self.achievements}
+            by_id = {a["id"]: a for a in self.ach[kind]}
             top = {}
             for aid, lvl in new:                  # flere levels på én gang: vis kun det højeste
                 top[aid] = max(lvl, top.get(aid, 0))
             for aid, lvl in top.items():
                 a = by_id[aid]
-                toast = {"id": f"{aid}-{lvl}", "ach": aid, "name": a["name"], "nameEn": a["nameEn"], "icon": a["icon"],
+                toast = {"id": f"{'sr-' if rift else ''}{aid}-{lvl}", "ach": aid, "mode": kind, "name": a["name"], "nameEn": a["nameEn"], "icon": a["icon"],
                          "level": lvl, "tier": stats.TIERS[min(lvl, len(stats.TIERS)) - 1],
                          "ts": int(time.time() * 1000)}
                 self.toasts.append(toast)
@@ -286,9 +338,9 @@ class Backend:
             self.toasts = self.toasts[-8:]
             self.flash()
 
-    def rank(self):
-        got = sum(a["level"] for a in self.achievements)
-        return insights.rank(got, sum(a["maxLevel"] for a in self.achievements))
+    def rank(self, kind="aram"):
+        rows = self.ach[kind]
+        return insights.rank(sum(a["level"] for a in rows), sum(a["maxLevel"] for a in rows), kind)
 
     # ---- efter kampen
 
@@ -306,11 +358,17 @@ class Backend:
                                  "achievements": []}
                 src.fast_sync_until = time.time() + 600   # hent kampen hurtigt fra match history
 
+    def kind_of(self, game_id):
+        """Hvilken side en gemt kamp hører til (None, hvis den ikke er gemt)."""
+        return next((k for k in core.KINDS if str(game_id) in self.source.book(k) or
+                     any(m["id"] == game_id for m in self.source.book(k).values())), None)
+
     def postgame_details(self):
         pg = self.postgame
         if not pg:
             return {"postgame": None}
-        games = self.all_matches()
+        kind = self.kind_of(pg["gameId"]) or self.mode
+        games = self.all_matches(kind)
         m = next((g for g in games if g["id"] == pg["gameId"]), None)
         out = {"postgame": pg, "match": m, "modes": core.MODE_NAMES}
         if not m:
@@ -323,6 +381,8 @@ class Backend:
         broken = []
         checks = [("kills", "flest kills", lambda g: g["k"]), ("assists", "flest assists", lambda g: g["a"]),
                   ("dmg", "mest skade", lambda g: g["dmg"]), ("kda", "bedste KDA", stats.kda)]
+        if kind == "sr":
+            checks += [("cs", "flest minions", lambda g: g.get("cs", 0)), ("vision", "bedste vision score", lambda g: g.get("vision", 0))]
         for key, label, f in checks:
             if before and f(m) > max(f(g) for g in before):
                 broken.append({"key": key, "label": label, "scope": "samlet", "value": f(m),
@@ -447,9 +507,38 @@ class Backend:
         give("Most Played", [c for c in pool if out[c]["games"] >= 1], lambda c: out[c]["games"])
         return out
 
+    def rift_select(self, draft):
+        """Champ select på Rift: dine bedste bud til den rolle, du har fået. Først champions, du
+        har spillet i rollen, derefter dem, Riot anbefaler i rollen, og som du har mest mastery på."""
+        src, pos = self.source, draft["pos"]
+        games = self.all_matches("sr")
+        in_role = stats.champ_table([m for m in games if m.get("pos") == pos]) if pos else {}
+        table = stats.champ_table(games)
+        lanes = src.champ_positions()
+        taken = {p["champ"] for p in draft["team"] + draft["enemy"] if p["champ"] and not p["me"]}
+        gone = taken | set(draft["bans"]) | set(draft["enemyBans"])
+        rows = []
+        for cid in src.champs:
+            name, level, points, owned, until = src.info(cid)
+            s = in_role.get(cid) or ({} if pos else table.get(cid)) or {}
+            fits = not pos or pos in lanes.get(cid, [])
+            if cid in gone or not owned or not (s or (fits and points)):
+                continue
+            n = s.get("games", 0)
+            # Egne tal vejer mest; mastery afgør resten (og vejer lidt altid)
+            rating = (shrunk_winrate(dict(s, games=n)) - .5 if n else 0) * 6 + min(n, 20) / 10 + min(points, 300000) / 150000
+            rows.append({"champ": cid, "games": n, "winrate": s.get("winrate"), "kda": s.get("kda"), "level": level,
+                         "points": points, "pointsLeft": max(until, 0), "progress": round(src.level_progress(cid), 3),
+                         "rating": rating})
+        rows.sort(key=lambda r: -r["rating"])
+        # Hele holdet (med det, de andre holder frem) til analysen - enemy for sig
+        side = lambda ps: team_analysis([src.champ_class(p["champ"]) for p in ps if p["champ"]])
+        return dict(draft, picks=rows[:6], teamInfo=side(draft["team"]), enemyInfo=side(draft["enemy"]),
+                    roleGames=sum(s["games"] for s in in_role.values()))
+
     def champ_details(self, cid):
-        src = self.source
-        games = src.champ_matches(cid)
+        src, kind = self.source, self.mode
+        games = src.champ_matches(cid, kind)
         try:
             data = src.champ_data(cid)
         except Exception:
@@ -466,13 +555,14 @@ class Backend:
             fav, learned = src.display_skin(cid)
         except Exception:
             fav, learned = None, False
-        all_games = self.all_matches()
+        all_games = self.all_matches(kind)
         out = {"matches": games, "favorite": fav or 0, "favoriteName": names.get(fav, ""),
                "favoriteLearned": learned, "title": data.get("title", ""), "modes": core.MODE_NAMES,
                "summary": stats.summary(games), "records": stats.records(games),
                "streak": stats.streaks(games), "series": stats.series(games),
                "overall": stats.summary(all_games),
-               "radar": insights.radar(games), "radarAll": insights.radar(all_games),
+               "radar": insights.spider(games, kind), "radarAll": insights.spider(all_games, kind),
+               "rift": insights.rift_summary(games) if kind == "sr" else None,
                "style": dict(data.get("playstyleInfo") or {}, damageType=(data.get("tacticalInfo") or {}).get("damageType"))}
         if games:
             out["records"]["longestRun"] = stats.longest_run_with(all_games, cid)
@@ -502,7 +592,8 @@ class Backend:
         return out
 
     def match_detail(self, game_id):
-        stored = next((m for m in self.all_matches() if m["id"] == game_id), None)
+        games = self.all_matches(self.kind_of(game_id) or self.mode)
+        stored = next((m for m in games if m["id"] == game_id), None)
         if stored and stored.get("skin"):
             try:
                 stored["skinName"] = self.source.skin_info(stored["champ"], stored["skin"])[1]
@@ -517,7 +608,7 @@ class Backend:
             sel = self.source.champ_selects().get(str(game_id))
         except Exception:
             pass
-        same = [m for m in self.all_matches() if stored and m["champ"] == stored["champ"] and m["id"] != game_id]
+        same = [m for m in games if stored and m["champ"] == stored["champ"] and m["id"] != game_id]
         return {"match": stored, "full": full, "champSelect": sel, "modes": core.MODE_NAMES,
                 "average": stats.summary(same) if same else None}
 
@@ -547,23 +638,27 @@ class Backend:
             "matesRev": getattr(src, "mates_rev", 0),
             "detailsRev": getattr(src, "details_rev", 0),
             "friendsRev": self.friends.rev,
-            "games": len(getattr(src, "matches", {}) or {}),
+            "games": len(src.book(self.mode)),
+            "mode": self.mode,
+            "playing": getattr(src, "kind", None),       # det, klienten er i gang med lige nu
+            "modeGames": {k: self.mode_card(k) for k in core.KINDS},
             "ambient": self.ambient(),
             "favorites": self.favorites(),
             "champSelect": self.champ_select_analysis(st) if st.get("sections") else None,
-            "toasts": self.toasts,
+            "draft": self.rift_select(st["draft"]) if st.get("draft") else None,
+            "toasts": [t for t in self.toasts if self.ui != "classic" or t["mode"] == "aram"],
             "celebrations": self.celebrations,
             "phase": st.get("phase"),
             "currentSkin": getattr(src, "current_skin", None),
             "live": insights.live_ranked(st.get("live")),
             "paused": bool(st.get("paused")),
             "postgame": dict(self.postgame, ready=any(m["id"] == self.postgame["gameId"]
-                                                       for m in getattr(src, "matches", {}).values()))
+                                                       for m in src.book().values()))
                         if self.postgame else None,
             # [opnåede levels, levels i alt]
-            "achievementCount": [sum(a["level"] for a in self.achievements),
-                                 sum(a["maxLevel"] for a in self.achievements)],
-            "rank": self.rank() if self.achievements else None,
+            "achievementCount": [sum(a["level"] for a in self.ach[self.mode]),
+                                 sum(a["maxLevel"] for a in self.ach[self.mode])],
+            "rank": self.rank(self.mode) if self.ach[self.mode] else None,
             "settings": self.public_settings(),
             "version": core.VERSION,
             "update": self.updater.public(),
@@ -575,7 +670,8 @@ class Backend:
 
     def public_settings(self):
         return {"buildEnabled": self.source.build_enabled, "buildMode": self.source.build_mode,
-                "onTop": self.on_top(), "gamePause": self.source.game_pause, "language": self.settings.get("language", "en"), "ui": self.ui}
+                "onTop": self.on_top(), "gamePause": self.source.game_pause,
+                "modeAuto": bool(self.settings.get("mode_auto", True)), "modeAsk": bool(self.settings.get("mode_ask", True)), "language": self.settings.get("language", "en"), "ui": self.ui}
 
     def on_top(self):
         """Altid øverst: brugerens eget valg - ellers til for det lille klassiske vindue og fra
@@ -629,10 +725,15 @@ class Backend:
         except Exception:
             os._exit(0)
 
+    def mode_card(self, kind):
+        """Det korte om en side til forskærmen: antal kampe og sejre."""
+        games = self.source.book(kind).values()
+        return {"games": len(games), "wins": sum(1 for m in games if m["win"]), "last": max((m["time"] for m in games), default=None)}
+
     def ambient(self):
         """Baggrunden: den champion du har spillet mest, i dit yndlings-skin."""
         counts = {}
-        for m in getattr(self.source, "matches", {}).values():
+        for m in (self.source.book(self.mode) or self.source.book()).values():
             counts[m["champ"]] = counts.get(m["champ"], 0) + 1
         if not counts:
             return None
@@ -656,7 +757,7 @@ class Backend:
         except Exception:
             return {}
         counts = {}
-        for m in getattr(self.source, "matches", {}).values():
+        for m in self.source.book().values():
             skin = skins.get(str(m["id"]))
             if skin:
                 counts[(m["champ"], skin)] = counts.get((m["champ"], skin), 0) + 1
@@ -715,13 +816,18 @@ class Backend:
         # Deling: slået til som standard, men intet sendes, før beskeden om det er vist
         # ("share_notice"). Slås det fra, slettes profilen på serveren.
         if data.get("share_notice"):
-            self.settings["share_notice"] = True
+            self.settings["share_notice"] = self.settings["share_notice_rift"] = True      # beskeden nævner begge dele
         if "share" in data:
             self.settings["share"] = bool(data["share"])
             if not self.settings["share"]:
                 self.share.stop()
         if "game_pause" in data:
             self.source.game_pause = self.settings["game_pause"] = bool(data["game_pause"])
+        if data.get("mode") in core.KINDS:
+            self.set_side(data["mode"])
+        for k in ("mode_auto", "mode_ask"):
+            if k in data:
+                self.settings[k] = bool(data[k])
         if "ontop" in data:
             self.settings["ontop"] = bool(data["ontop"])
             if self.window:
@@ -729,6 +835,11 @@ class Backend:
         self.save_settings()
         # Siden skal kunne se ændringen med det samme, ikke først ved næste poll.
         self.state = dict(self.state, target=core.TARGET_LEVEL, settings=self.public_settings(), share=self.share.public())
+        if data.get("mode") in core.KINDS and self.source.champs:      # ny side: alt i tilstanden skifter
+            rows = self.ach[self.mode]
+            self.state.update(mode=self.mode, games=len(self.source.book(self.mode)), ambient=self.ambient(),
+                              achievementCount=[sum(a["level"] for a in rows), sum(a["maxLevel"] for a in rows)],
+                              rank=self.rank(self.mode) if rows else None)
         if data.get("ui") in WEB_DIRS and data["ui"] != self.ui:
             self.switch_ui(data["ui"])
 
@@ -829,7 +940,7 @@ def make_handler(backend):
                 if path == "/api/dashboard":
                     return self.json(backend.dashboard())
                 if path == "/api/matches":
-                    return self.json({"matches": backend.all_matches(), "modes": core.MODE_NAMES})
+                    return self.json({"matches": backend.all_matches(backend.mode), "modes": core.MODE_NAMES})
                 m = re.fullmatch(r"/api/match/(\d+)", path)
                 if m:
                     return self.json(backend.match_detail(int(m[1])))
@@ -841,13 +952,16 @@ def make_handler(backend):
                 if m:
                     return self.json(backend.friends.friend(m[1]))
                 if path == "/api/achievements":
-                    return self.json({"achievements": backend.achievements, "rank": backend.rank()})
+                    return self.json({"achievements": backend.ach[backend.mode], "rank": backend.rank(backend.mode)})
                 m = re.fullmatch(r"/img/icon/(\d+)", path)
                 if m:
                     return self.send(src.icon(int(m[1])), "image/png", cache=True)
                 m = re.fullmatch(r"/img/(splash|full|load|tile)/(\d+)/(\d+)", path)
                 if m:
                     return self.send(src.art(m[1], int(m[2]), int(m[3]) or None), "image/jpeg", cache=True)
+                m = re.fullmatch(r"/img/mode/(aram|sr|aram-icon|sr-icon)", path)
+                if m:
+                    return self.send(src.mode_art(m[1]), "image/png" if m[1].endswith("icon") else "image/jpeg", cache=True)
                 m = re.fullmatch(r"/img/item/(\d+)", path)
                 if m:
                     return self.send(src.item_icon(m[1]), "image/png", cache=True)

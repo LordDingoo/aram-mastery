@@ -77,10 +77,11 @@ function itemsHTML(items, n = 7) {
 const ordinal = n => (LANG === "en" ? `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}` : `${n}.`);
 // Scorens fordeling på de fem kategorier (insights.score_breakdown), til tooltips
 const SCORE_CATS = () => ({ combat: T("Kamp", "Combat"), teamplay: T("Holdspil", "Teamplay"), survival: T("Overlevelse", "Survival"),
-  frontline: T("Frontlinje", "Frontline"), objectives: T("Tårne", "Objectives") });
+  frontline: T("Frontlinje", "Frontline"), objectives: T("Tårne", "Objectives"), macro: T("Farm og vision", "Farm and vision") });
 const SCORE_STATS = () => ({ dmg: T("skade", "damage"), dpg: T("skade pr. guld", "damage per gold"), k: "kills", kda: "KDA",
   kp: T("deltagelse i kills", "kill participation"), cc: "crowd control", heal: "heal", d: T("dødsfald", "deaths"),
-  mit: T("skade afbødet", "damage mitigated"), turret: T("tårnskade", "turret damage") });
+  mit: T("skade afbødet", "damage mitigated"), turret: T("tårnskade", "turret damage"),
+  obj: T("skade på objectives", "objective damage"), cs: "minions", vision: "vision" });
 const SCORE_CLASSES = () => ({ mage: "Mage", marksman: "Marksman", assassin: "Assassin", fighter: "Fighter", tank: "Tank", support: "Support" });
 function scoreTip(p) {
   const head = T(`Nr. ${p.place} af alle i kampen · score **${dec(p.score, 0)}**`, `#${p.place} of everyone in the game · score **${dec(p.score, 0)}**`);
@@ -88,8 +89,8 @@ function scoreTip(p) {
   if (!b) return head;
   const pts = v => (v > 0 ? "+" : v < 0 ? "−" : "") + dec(Math.abs(v), 0);
   const cats = SCORE_CATS(), stats = SCORE_STATS(), cls = SCORE_CLASSES()[b.cls];
-  const order = Object.keys(cats).sort((x, y) => (b.cats[y] || 0) - (b.cats[x] || 0));
-  const lines = [head, T(`50 er det forventede${cls ? ` for en ${cls}` : ""} med den champion`, `50 is expected${cls ? ` for a ${cls}` : ""} on that champion`),
+  const order = Object.keys(cats).filter(c => c in b.cats).sort((x, y) => (b.cats[y] || 0) - (b.cats[x] || 0));
+  const lines = [head, p.pos ? T(`50 er det forventede for en ${POS_NAME[p.pos].toLowerCase()}-spiller`, `50 is expected for a ${POS_NAME[p.pos].toLowerCase()} player`) : T(`50 er det forventede${cls ? ` for en ${cls}` : ""} med den champion`, `50 is expected${cls ? ` for a ${cls}` : ""} on that champion`),
     order.map(c => `${cats[c]} ${pts(b.cats[c] || 0)}`).join(" · ")];
   if (b.best && b.best.length) lines.push(`${T("Bedst", "Best")}: ${b.best.map(s => stats[s]).join(", ")}`);
   if (b.worst && b.worst.length) lines.push(`${T("Svagest", "Worst")}: ${b.worst.map(s => stats[s]).join(", ")}`);
@@ -116,16 +117,17 @@ function multiTag(m) {
 function matchRow(m, i = 0, { date = true } = {}) {
   const ratio = kdaOf(m);
   const tags = multiTag(m) + (m.d === 0 && m.win ? `<span class="tag win">${T("Uden at dø", "Deathless")}</span>` : "")
-    + (m.mode === "KIWI" ? `<span class="tag">Mayhem</span>` : "");
-  return `<div class="mr spot ${m.win ? "win" : "loss"} rv" style="--i:${Math.min(i, 14)}" data-match="${m.id}"
+    + (m.mode === "KIWI" ? `<span class="tag">Mayhem</span>` : m.pos ? `<span class="tag">${modeName(m.mode)}</span>` : "");
+  return `<div class="mr spot ${m.win ? "win" : "loss"}${m.cs != null ? " has-cs" : ""} rv" style="--i:${Math.min(i, 14)}" data-match="${m.id}"
       data-tip="${esc(champName(m.champ))}${m.skinName ? " · " + esc(m.skinName) : ""}">
     <div class="mr-art" style="background-image:url('${splash(m.champ, m.skin)}')"></div>
     <div class="mr-who"><div class="av"><img src="${icon(m.champ)}" alt="" loading="lazy"></div>
       <div><div class="mr-res">${m.win ? T("Sejr", "Victory") : T("Tab", "Defeat")}${awardTag(m.award)}</div>
-      <div class="mr-meta">${esc(champName(m.champ))}</div><div class="mr-meta faint">${date ? dateText(m.time) : timeText(m.time)}${m.dur ? ` · ${Math.round(m.dur / 60)} min` : ""}</div></div></div>
+      <div class="mr-meta">${esc(champName(m.champ))}${m.pos ? ` · ${POS_NAME[m.pos]}` : ""}</div><div class="mr-meta faint">${date ? dateText(m.time) : timeText(m.time)}${m.dur ? ` · ${Math.round(m.dur / 60)} min` : ""}</div></div></div>
     <div class="mr-kda"><b>${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b><span class="${ratio >= 4 ? "gold" : ""}">KDA ${dec(ratio, 2)}</span>${m.score != null ? `<span class="mr-score" data-tip="${T(`Score ${dec(m.score, 0)} · nr. ${m.rank} på holdet${m.place ? ` · nr. ${m.place} af ${m.players}` : ""}`, `Score ${dec(m.score, 0)} · #${m.rank} on the team${m.place ? ` · #${m.place} of ${m.players}` : ""}`)}">${dec(m.score, 0)}</span>` : ""}</div>
     <div class="mr-tags">${tags}</div>
     ${itemsHTML(m.items)}
+    ${m.cs != null ? `<div class="mr-dmg mr-cs"><b>${fmt(m.cs)}</b><span>cs</span></div>` : ""}
     <div class="mr-dmg"><b>${fmt(m.dmg)}</b><span>${T("skade", "damage")}</span></div>
   </div>`;
 }

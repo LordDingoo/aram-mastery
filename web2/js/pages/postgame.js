@@ -18,18 +18,34 @@ async function renderPostgame(fresh) {
 
 // ---- karakter for kampen: dine tal mod dit snit
 //
+// Skade og guld måles pr. minut, så en kort kamp ikke ligner en dårlig kamp.
 // Hver ting er et forhold til snittet (1 = som altid). Dødsfald vendes om (færre er bedre).
 // Den samlede score bliver til en karakter fra D til S+.
 const PG_GRADES = [[1.5, "S+"], [1.35, "S"], [1.2, "A+"], [1.1, "A"], [1.0, "A-"], [.92, "B+"], [.85, "B"], [.75, "B-"], [.65, "C"], [0, "D"]];
 
+// På Rift tæller minions og vision pr. minut også med, vægtet efter rollen: en support bedømmes
+// på vision og slet ikke på minions.
+const PG_WEIGHTS = { kda: .35, dmg: .3, gold: .15, deaths: .2 };
+const PG_RIFT = { kda: .3, dmg: .25, gold: .1, deaths: .15, cs: .14, vision: .06 };
+const PG_ROLE = { JUNGLE: { kda: .32, dmg: .22, gold: .1, deaths: .15, cs: .11, vision: .1 }, UTILITY: { kda: .35, dmg: .13, gold: .07, deaths: .17, cs: 0, vision: .28 } };
+
 function pgGrade(m, ref) {
   const kda = kdaOf(m), refKda = ref.kda || 1;
+  // Snittet pr. minut er al skade delt med al spilletid (ikke et snit af kampenes egne tal)
+  const mins = (m.dur || ref.avgDur || 60) / 60, refMins = (ref.avgDur || m.dur || 60) / 60;
+  const dmg = m.dmg / mins, refDmg = (ref.avgDmg || 0) / refMins, gold = (m.gold || 0) / mins, refGold = (ref.avgGold || m.gold || 0) / refMins;
+  const rift = m.cs != null && ref.avgCs != null, w = rift ? PG_ROLE[m.pos] || PG_RIFT : PG_WEIGHTS;
   const rows = [
-    { key: "KDA", val: `${m.k} / ${m.d} / ${m.a}`, ratio: kda / refKda, cap: 2.5, w: .35 },
-    { key: T("Skade", "Damage"), val: fmt(m.dmg), ratio: m.dmg / (ref.avgDmg || 1), cap: 2, w: .3 },
-    { key: T("Guld", "Gold"), val: fmt(m.gold || 0), ratio: (m.gold || 0) / (ref.avgGold || m.gold || 1), cap: 2, w: .15 },
-    { key: T("Dødsfald", "Deaths"), val: m.d, ratio: ((ref.avgD || 0) + 1) / (m.d + 1), cap: 2, w: .2, fewer: true },
+    { key: "KDA", val: `${m.k} / ${m.d} / ${m.a}`, ratio: kda / refKda, cap: 2.5, w: w.kda },
+    { key: T("Skade/min", "Damage/min"), val: fmt(dmg), ratio: dmg / (refDmg || 1), cap: 2, w: w.dmg },
+    { key: T("Guld/min", "Gold/min"), val: fmt(gold), ratio: gold / (refGold || 1), cap: 2, w: w.gold },
+    { key: T("Dødsfald", "Deaths"), val: m.d, ratio: ((ref.avgD || 0) + 1) / (m.d + 1), cap: 2, w: w.deaths, fewer: true },
   ];
+  if (rift) {
+    const add = (key, v, avg, weight) => { if (weight && avg > 0) rows.push({ key, val: dec(v / mins, 1), ratio: v / mins / (avg / refMins), cap: 2, w: weight }); };
+    add("Minions/min", m.cs, ref.avgCs, w.cs);
+    add("Vision/min", m.vision || 0, ref.avgVision, w.vision);
+  }
   const score = rows.reduce((a, r) => a + Math.min(r.ratio, r.cap) * r.w, 0);
   const letter = PG_GRADES.find(([min]) => score >= min)[1];
   const sorted = [...rows].sort((a, b) => b.ratio - a.ratio);
@@ -46,15 +62,15 @@ function pgGradeHTML(m, d, name) {
   if (!ref) return "";
   const g = pgGrade(m, ref);
   const scope = d.average ? T(`dit snit i ${games(ref.games)} med ${name}`, `your average in ${games(ref.games)} with ${name}`)
-    : T(`dit snit i alle dine ${ref.games} ARAM-kampe`, `your average in all your ${ref.games} ARAM games`);
-  const line = (r, good) => `<span class="${good ? "good" : "bad"}">${good ? T("▲ Stærkest", "▲ Strongest") : T("▼ Svagest", "▼ Weakest")}: <b>${r.key}</b> ${pgPct(r)}</span>`;
+    : T(`dit snit i alle dine ${ref.games} ${isRift() ? "Rift" : "ARAM"}-kampe`, `your average in all your ${ref.games} ${isRift() ? "Rift" : "ARAM"} games`);
+  const line = (r, good) => `<span class="${good ? "good" : "bad"}">${good ? "▲" : "▼"}${g.rows.length > 4 ? "" : good ? T(" Stærkest:", " Strongest:") : T(" Svagest:", " Weakest:")} <b>${r.key}</b> ${pgPct(r)}</span>`;
   return `<section class="card s6 rv pg-grade">
     <div class="pg-emblem" data-tip="${esc(T(`Appens egen karakter: dine tal i denne kamp mod ${scope}. Riots karakter står ved mastery-pointene.`, `The app's own grade: your numbers in this game vs. ${scope}. Riot's grade is shown with the mastery points.`))}">
       ${ringHTML(Math.min(1, g.score / 1.6), 106, 6, "", `<b class="grade-l big">${g.letter}</b><small>${T("mod snit", "vs. average")}</small>`)}</div>
     <div class="pg-grade-body">
       <div class="pg-verdicts">${g.best.ratio > 1.02 ? line(g.best, true) : ""}${g.worst.ratio < .98 ? line(g.worst, false) : ""}
         ${g.best.ratio <= 1.02 && g.worst.ratio >= .98 ? `<span>${T("Lige på dit snit hele vejen rundt", "Right on your average all the way round")}</span>` : ""}</div>
-      <div class="pg-rows">${g.rows.map(r => `<div class="pg-sr" data-tip="${r.fewer ? T("Færre dødsfald end dit snit giver grøn", "Fewer deaths than your average is green") : T("Stregen er dit snit", "The line is your average")}">
+      <div class="pg-rows${g.rows.length > 4 ? " many" : ""}">${g.rows.map(r => `<div class="pg-sr" data-tip="${r.fewer ? T("Færre dødsfald end dit snit giver grøn", "Fewer deaths than your average is green") : T("Stregen er dit snit", "The line is your average")}">
         <span>${r.key}</span><b>${r.val}</b>
         <div class="pg-track"><i class="${r.ratio >= 1 ? "up" : "down"}" data-w="${(Math.min(r.ratio / 2, 1) * 100).toFixed(1)}"></i><em></em></div>
         <span class="d ${r.ratio >= 1 ? "good" : "bad"}">${pgPct(r)}</span></div>`).join("")}</div>
@@ -126,8 +142,8 @@ function drawPostgame(pg, d, animate) {
     body = `<section class="card rv empty"><div class="spinner"></div>
       <h3>${T("Henter kampen fra klienten", "Fetching the game from the client")}</h3><p>${T("League lægger kampen i match history lidt efter, den er slut. Det tager normalt under et minut.", "League puts the game in the match history a little after it ends. It usually takes less than a minute.")}</p></section>`;
   } else {
-    const recLabel = { kills: T("flest kills", "most kills"), assists: T("flest assists", "most assists"), dmg: T("mest skade", "most damage"), kda: T("bedste KDA", "best KDA") };
-    const recs = (d.records || []).map(r => `<span class="chip pg-rec">★ ${T("Ny rekord", "New record")}: ${recLabel[r.key]} ${r.scope === "samlet" ? T("i ARAM", "in ARAM") : T(`med ${esc(name)}`, `with ${esc(name)}`)}
+    const recLabel = { kills: T("flest kills", "most kills"), assists: T("flest assists", "most assists"), dmg: T("mest skade", "most damage"), kda: T("bedste KDA", "best KDA"), cs: T("flest minions", "most minions"), vision: T("bedste vision score", "best vision score") };
+    const recs = (d.records || []).map(r => `<span class="chip pg-rec">★ ${T("Ny rekord", "New record")}: ${recLabel[r.key]} ${r.scope === "samlet" ? (isRift() ? T("på Rift", "on the Rift") : T("i ARAM", "in ARAM")) : T(`med ${esc(name)}`, `with ${esc(name)}`)}
       <b>${r.key === "kda" ? dec(r.value, 2) : fmt(r.value)}</b><small class="muted">${T("før", "was")} ${r.key === "kda" ? dec(r.old, 2) : fmt(r.old)}</small></span>`).join("");
     const achs = (pg.achievements || []).map(a => `<span class="chip pg-ach t${Math.min(a.level, 6)}" data-tip="${TIERS()[Math.min(a.level, 6) - 1]}">${medal(a)}<b>${esc(T(a.name, a.nameEn || a.name))}</b><small class="muted">Level ${a.level}</small></span>`).join("");
     const hasTeams = d.full && d.full.players && d.full.players.length;
@@ -145,8 +161,9 @@ function drawPostgame(pg, d, animate) {
           <div><h1 class="${m ? (m.win ? "res-win" : "res-loss") : ""}">${m ? (m.win ? T("Sejr", "Victory") : T("Tab", "Defeat")) : T("Kampen er slut", "The game is over")}</h1>
             <div class="mh-sub">${esc(name)}${m ? ` · ${esc(modeName(m.mode))} · ${dur(m.dur)}` : ""}</div>
             ${d && d.full && d.full.me ? `<div class="chips" style="margin-top:8px">${awardTag(d.full.me.award, "big")}<span class="chip">Score <b>${dec(d.full.me.score, 0)}</b> · ${T(`nr. ${d.full.me.rank} på holdet`, `#${d.full.me.rank} on the team`)}${d.full.me.place ? ` · ${T(`nr. ${d.full.me.place} af ${d.full.me.players}`, `#${d.full.me.place} of ${d.full.me.players}`)}` : ""}</span></div>` : ""}</div></div>
-        ${m ? `<div class="pg-line"><div class="hs"><span class="kicker">KDA</span><b class="num">${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b></div>
+        ${m ? `<div class="pg-line${m.cs != null ? " tight" : ""}"><div class="hs"><span class="kicker">KDA</span><b class="num">${m.k}<i>/</i>${m.d}<i>/</i>${m.a}</b></div>
           <div class="hs"><span class="kicker">${T("Skade", "Damage")}</span><b class="num">${fmt(m.dmg)}</b></div>
+          ${m.cs != null ? `<div class="hs"><span class="kicker">Minions</span><b class="num">${m.cs}</b></div>` : ""}
           <div class="hs"><span class="kicker">Build · lvl ${m.lvl || "–"}</span>${itemsHTML(m.items || [])}</div></div>` : ""}
       </div>
     </section>${body}`, animate);

@@ -4,6 +4,33 @@
 // Husk: ny version = ny post øverst her.
 
 const PATCH_NOTES = [
+  { v: "4.0.0", date: "2026-12-16",
+    da: ["Summoner's Rift: Rift Mastery", [
+      "Ny forskærm: vælg mellem ARAM Mastery og Rift Mastery, når appen åbnes. Du kan også skifte øverst i menuen.",
+      "Appen vælger selv: går du i lobby, champ select eller kamp, skifter den til den rigtige side. Kan slås fra under Indstillinger → Spiltilstand.",
+      "Overblik på Rift: din rang, winrate i hver rolle, minions og vision. Normal, ranked, Swiftplay og Clash gemmes fra nu af, mens appen er åben.",
+      "Champ select på Rift: begge hold, bans og dine bedste bud til den rolle, du har fået – ud fra dine egne kampe og din mastery.",
+      "I kamp på Rift: drager med deres egne billeder, dragon soul, Elder, Baron, Rift Herald, Voidgrubs og Atakhan for begge hold.",
+      "MVP, SVP og score på Rift måles mod det, der er normalt i din rolle, så en support ikke bliver målt på minions.",
+      "Rift har sine egne achievements og rangtitler med blandt andet minions, vision, objectives og roller.",
+      "Venner på Rift: kapløb om rang, hvilken rolle de spiller mest, og en sammenligning med dig.",
+      "Er deling slået til, deles dine Rift-kampe også med dine venner. Det er stadig kun dine egne tal, og det kan slås fra.",
+      "Karakteren efter kampen måler nu skade og guld pr. minut, så en kort kamp ikke ser dårlig ud. På Rift tæller minions og vision med.",
+      "Champ select og kamp-skærmen blinker ikke længere, når nogen skifter champion.",
+      "Den klassiske brugerflade har kun ARAM. Rift Mastery findes i den nye."]],
+    en: ["Summoner's Rift: Rift Mastery", [
+      "New start screen: choose between ARAM Mastery and Rift Mastery when the app opens. You can also switch at the top of the menu.",
+      "The app picks by itself: when you enter a lobby, champ select or a game, it switches to the right side. Can be turned off under Settings → Game mode.",
+      "Overview on the Rift: your rank, win rate in every role, minions and vision. Normal, ranked, Swiftplay and Clash games are saved from now on while the app is open.",
+      "Champ select on the Rift: both teams, bans and your best picks for the role you were given – from your own games and your mastery.",
+      "In game on the Rift: dragons with their own pictures, dragon soul, Elder, Baron, Rift Herald, Voidgrubs and Atakhan for both teams.",
+      "MVP, SVP and score on the Rift are measured against what is normal in your role, so a support is not judged on minions.",
+      "The Rift has its own achievements and rank titles with minions, vision, objectives and roles among them.",
+      "Friends on the Rift: a race for rank, the role they play the most, and a comparison with you.",
+      "If sharing is on, your Rift games are shared with your friends too. It is still only your own numbers, and it can be turned off.",
+      "The grade after a game now measures damage and gold per minute, so a short game does not look bad. On the Rift, minions and vision count too.",
+      "Champ select and the in-game screen no longer flicker when someone changes champion.",
+      "The classic interface only has ARAM. Rift Mastery is in the new one."]] },
   { v: "3.5.0", date: "2026-12-10",
     da: ["Profiler, flere League-konti og fejlrapporter", [
       "Profiler: opret en profil med brugernavn og e-mail, eller fortsæt som gæst. Med en profil følger dit brugernavn og dine konti med til en ny computer.",

@@ -85,6 +85,7 @@ function tugUpdate(L, me) {
       else if (e.type === "Ace") [str, label] = [4.2, "Ace!"];
       else if (e.type === "TurretKilled") [str, label] = [2.6, T("Tårn faldet", "Tower down")];
       else if (e.type === "InhibKilled") [str, label] = [3, T("Inhibitor faldet", "Inhibitor down")];
+      else if (OBJ_EVENT[e.type]) [str, label] = [e.type === "BaronKill" ? 5 : 2.6, OBJ_NAME()[OBJ_EVENT[e.type]]];
       else if (e.type !== "ChampionKill") continue;
       TUG.waves.push({ s: side, x: -delay, str, label, speed: 1.6 + str * .12 });
       delay += .25;   // flere hændelser på én gang kommer lige efter hinanden

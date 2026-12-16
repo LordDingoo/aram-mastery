@@ -5,6 +5,10 @@ ARAM: Mayhem) - og din venneliste. Det kræver ingen nøgle. Appen gemmer venner
 så historikken vokser, hver gang de bliver opdateret. Findes der en Riot API-nøgle (se
 riot.py), hentes ældre almindelige ARAM-kampe også derfra.
 
+Siden findes både på ARAM- og Rift-siden: hver spiller har "games" (ARAM) og "rift" (Summoner's
+Rift) og sin rang. Deler spilleren via appen, kommer begge dele fra serveren, og de nyeste
+Rift-kampe suppleres fra klienten (en ældre app deler kun ARAM).
+
 Alt hentes i en baggrundstråd; siden får det, der ligger klar, og tegner sig om, når
 "friendsRev" i tilstanden stiger.
 
@@ -38,17 +42,14 @@ ONLINE = ("chat", "away", "dnd", "mobile")
 def detail_from(g):
     """Alle spillere i en kamp (klientens format) - som core.game_detail, men med puuid."""
     who = {pi["participantId"]: pi.get("player", {}) for pi in g.get("participantIdentities", [])}
+    rift = core.game_kind(g) == "sr"
     players = []
     for p in g.get("participants", []):
-        st, pl = p.get("stats", {}), who.get(p["participantId"], {})
-        players.append({
-            "champ": p["championId"], "team": p["teamId"], "puuid": pl.get("puuid"),
-            "name": pl.get("gameName") or pl.get("summonerName") or "", "tag": pl.get("tagLine") or "",
-            "win": bool(st.get("win")), "k": st.get("kills", 0), "d": st.get("deaths", 0), "a": st.get("assists", 0),
-            "dmg": st.get("totalDamageDealtToChampions", 0), "taken": st.get("totalDamageTaken", 0),
-            "heal": st.get("totalHeal", 0), "gold": st.get("goldEarned", 0), "lvl": st.get("champLevel", 0),
-            "items": [st.get(f"item{i}", 0) for i in range(7)], **core.detail_stats(st)})
-    return {"gameId": g.get("gameId"), "duration": g.get("gameDuration", 0), "mode": g.get("gameMode"),
+        pl = who.get(p["participantId"], {})
+        players.append(dict(core.detail_player(p, rift), puuid=pl.get("puuid"),
+                            name=pl.get("gameName") or pl.get("summonerName") or "", tag=pl.get("tagLine") or ""))
+    return {"gameId": g.get("gameId"), "duration": g.get("gameDuration", 0),
+            "mode": core.RIFT_QUEUES[g["queueId"]] if rift else g.get("gameMode"),
             "time": g.get("gameCreation"), "players": players, "v": core.DETAIL_VERSION}
 
 
@@ -138,7 +139,9 @@ class Friends:
         if self.b.demo or not puuid or puuid in self.busy:
             return
         d = self.data(puuid)
-        if not force and d and time.time() - d.get("fetched", 0) < STALE_SECONDS:
+        # Hentet før Rift kom med: hent igen, så snart klienten er der
+        new = d and "rift" not in d and self.lcu()
+        if not force and d and not new and time.time() - d.get("fetched", 0) < STALE_SECONDS:
             return
         if not self.lcu() and not (d and riot.available()) and not self.b.share.can_read():
             return                                  # intet at hente fra lige nu
@@ -171,9 +174,16 @@ class Friends:
             games = shared or games                  # nyoprettet profil uden kampe endnu: behold de gamle
             d.update(profile=dict(srv["profile"], puuid=puuid), mastery=srv.get("mastery", {}), games=games,
                      fetched=time.time(), shared=True, extra=srv.get("extra") or {}, sharedAt=srv.get("updated"))
+            rift = {str(g["id"]): g for g in srv.get("riftList") or []}
+            if rift:
+                d["rift"] = dict(d.get("rift", {}), **rift)
+            d["riftShared"] = bool(rift)
             self.store(puuid, d)
+            if lcu:
+                self.bump()
+                self.refresh_recent(puuid, d, lcu, aram=False)
             return
-        d["shared"] = False
+        d["shared"] = d["riftShared"] = False
         if lcu:
             s = lcu.get(f"/lol-summoner/v2/summoners/puuid/{puuid}")
             d["profile"] = {"puuid": puuid, "name": s.get("gameName") or s.get("displayName") or "",
@@ -184,34 +194,49 @@ class Friends:
                 d["mastery"] = {str(m["championId"]): [m.get("championLevel", 0), m.get("championPoints", 0)] for m in rows}
             except Exception:
                 pass
-            try:
-                recent = lcu.get(f"/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19")
-                for g in recent["games"]["games"]:
-                    if g.get("gameMode") in core.ARAM_MODES and str(g.get("gameId")) not in games:
-                        try:
-                            games[str(g["gameId"])] = core.trim_match(g)
-                        except (KeyError, IndexError, TypeError):
-                            pass
-            except Exception:
-                pass                                 # skjult kamphistorik: mastery vises stadig
-            d.update(games=games, fetched=time.time())
-            self.store(puuid, d)
-            self.bump()
-            # Alle 10 spillere i hver kamp (til MVP/SVP), nyeste først
-            # (også dem, der blev hentet, før scoren fik brug for flere tal)
-            missing = sorted((g for g in games.values() if not self.has_full_detail(g["id"])), key=lambda g: -g["time"])
-            for n, g in enumerate(missing[:40], 1):
-                try:
-                    core.save_json(os.path.join(FOLDER, "games", f"{g['id']}.json"),
-                                   detail_from(lcu.get(f"/lol-match-history/v1/games/{g['id']}")))
-                except Exception:
-                    continue
-                for key in [k for k in self.awards if k[1] == g["id"]]:
-                    del self.awards[key]             # scoren regnes om med de nye tal
-                if n % 8 == 0:
-                    self.bump()
-            self.bump()
+            d["games"] = games
+            self.refresh_recent(puuid, d, lcu)
         self.riot_queue.put(puuid)
+
+    def refresh_recent(self, puuid, d, lcu, aram=True):
+        """De seneste 20 kampe fra klienten og spillerens rang. aram=False: spilleren deler via
+        appen, så ARAM-kampene kommer fra serveren, og her hentes kun de Rift-kampe, der mangler."""
+        games, rift = dict(d.get("games", {})), dict(d.get("rift", {}))
+        try:
+            recent = lcu.get(f"/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19")
+            for g in recent["games"]["games"]:
+                gid, kind = str(g.get("gameId")), core.game_kind(g)
+                try:
+                    if kind == "aram" and aram and gid not in games:
+                        games[gid] = core.trim_match(g)
+                    elif kind == "sr" and gid not in rift and not core.is_remake(g):
+                        rift[gid] = core.trim_rift(g)
+                except (KeyError, IndexError, TypeError):
+                    pass
+        except Exception:
+            pass                                     # skjult kamphistorik: mastery vises stadig
+        try:
+            d["ranked"] = core.ranked_trim(lcu.get(f"/lol-ranked/v1/ranked-stats/{puuid}").get("queueMap", {}))
+        except Exception:
+            pass
+        d.update(games=games, rift=rift, fetched=time.time())
+        self.store(puuid, d)
+        self.bump()
+        # Alle 10 spillere i hver kamp (til MVP/SVP), nyeste først
+        # (også dem, der blev hentet, før scoren fik brug for flere tal)
+        rows = [*(games.values() if aram else ()), *rift.values()]
+        missing = sorted((g for g in rows if "score" not in g and not self.has_full_detail(g["id"])), key=lambda g: -g["time"])
+        for n, g in enumerate(missing[:40], 1):
+            try:
+                core.save_json(os.path.join(FOLDER, "games", f"{g['id']}.json"),
+                               detail_from(lcu.get(f"/lol-match-history/v1/games/{g['id']}")))
+            except Exception:
+                continue
+            for key in [k for k in self.awards if k[1] == g["id"]]:
+                del self.awards[key]                 # scoren regnes om med de nye tal
+            if n % 8 == 0:
+                self.bump()
+        self.bump()
 
     def riot_worker(self):
         """Riots API er langsomt (ét kald pr. kamp med pause imellem), så det kører i sin egen
@@ -273,10 +298,10 @@ class Friends:
 
     # ---- beregning
 
-    def games_of(self, puuid, d):
+    def games_of(self, puuid, d, kind="aram"):
         """Spillerens gemte kampe, nyeste først, med score/placering/MVP hvor detaljerne findes."""
         out = []
-        for g in d.get("games", {}).values():
+        for g in d.get("rift" if kind == "sr" else "games", {}).values():
             key = (puuid, g["id"])
             if "score" not in g and key not in self.awards:
                 det = self.detail(g["id"])           # ikke hentet endnu: prøves igen næste gang
@@ -304,35 +329,38 @@ class Friends:
                 "levelSum": sum(lv for _, lv, _ in rows), "hist": hist,
                 "top": [{"id": c, "level": lv, "points": p} for c, lv, p in rows[:12]]}
 
-    def build(self, profile, levels, games):
+    def build(self, profile, levels, games, kind="aram", ranked=None):
         table = stats.champ_table(games)
         champs = sorted(({"champ": c, "games": s["games"], "winrate": s["winrate"], "kda": s["kda"],
                           "avgDmg": s["avgDmg"]} for c, s in table.items()), key=lambda r: (-r["games"], -r["winrate"]))
         mins = sum(g["dur"] for g in games) / 60
         return {"profile": profile, "mastery": self.mastery_stats(levels), "levels": levels,
-                "summary": stats.summary(games), "radar": insights.radar(games), "streak": stats.streaks(games),
+                "summary": stats.summary(games), "radar": insights.spider(games, kind), "streak": stats.streaks(games),
                 "awards": insights.award_stats(games), "champs": champs[:8], "games": games[:40],
                 "perMin": {"dmg": sum(g["dmg"] for g in games) / mins, "gold": sum(g.get("gold", 0) for g in games) / mins} if mins else None,
                 "form": [bool(g["win"]) for g in games[:12]][::-1],
-                "modes": sorted({g.get("mode") or "ARAM" for g in games})}
+                "modes": sorted({g.get("mode") or "ARAM" for g in games}),
+                **({"rift": insights.rift_summary(games), "ranked": ranked or {}} if kind == "sr" else {})}
 
     def view(self, puuid):
         d = self.data(puuid)
         if not d:
             return None
-        out = self.build(d["profile"], d.get("mastery", {}), self.games_of(puuid, d))
+        kind = self.b.mode
+        saved = d.get("rift" if kind == "sr" else "games", {})
+        out = self.build(d["profile"], d.get("mastery", {}), self.games_of(puuid, d, kind), kind, d.get("ranked"))
         # En ven, der deler fra en version før den nuværende score (3.4.0), har scorer i en
         # anden skala. MVP/SVP og placeringer vises stadig, men selve tallene skjules, indtil
         # vennen har opdateret, og appen har sendt kampene igen.
         version = (d.get("extra") or {}).get("version") if d.get("shared") else None
-        if version and updater.version_tuple(version) < SCORE_SINCE:
+        if kind == "aram" and version and updater.version_tuple(version) < SCORE_SINCE:
             out["awards"] = dict(out["awards"], avgScore=None, avgScoreWin=None, avgScoreLoss=None)
             out["games"] = [dict(g, score=None) if g.get("score") is not None else g for g in out["games"]]
             out["oldScore"] = True
         out.update(fetched=d.get("fetched"), busy=puuid in self.busy, error=self.errors.get(puuid),
-                   pending=sum(1 for g in d.get("games", {}).values() if "score" not in g and not self.has_detail(g["id"])) if not self.b.demo else 0,
+                   pending=sum(1 for g in saved.values() if "score" not in g and not self.has_detail(g["id"])) if not self.b.demo else 0,
                    riotKnown=(d.get("riot") or {}).get("known"), together=self.together(puuid),
-                   shared=bool(d.get("shared")), extra=d.get("extra") if d.get("shared") else None,
+                   shared=bool(d.get("shared")), riftShared=bool(d.get("riftShared")), extra=d.get("extra") if d.get("shared") else None,
                    sharedAt=d.get("sharedAt") if d.get("shared") else None)
         return out
 
@@ -340,7 +368,8 @@ class Friends:
         src = self.b.source
         prof = dict(getattr(src, "me", None) or {}, puuid=self.my_puuid(), me=True)
         levels = {str(c): [m.get("championLevel", 0), m.get("championPoints", 0)] for c, m in src.mastery.items()}
-        return self.build(prof, levels, self.b.all_matches())
+        kind = self.b.mode
+        return self.build(prof, levels, self.b.all_matches(kind), kind, src.ranked_stats() if kind == "sr" else None)
 
     def together(self, puuid):
         """Kampe, hvor spilleren var på dit hold (fra dine egne gemte kampe)."""
@@ -350,7 +379,7 @@ class Friends:
             return None
         n = w = 0
         champs = {}
-        for m in getattr(self.b.source, "matches", {}).values():
+        for m in self.b.source.book(self.b.mode).values():
             p = next((p for p in mates.get(str(m["id"]), []) if p.get("puuid") == puuid), None)
             if p:
                 n += 1
@@ -363,8 +392,11 @@ class Friends:
 
     @staticmethod
     def row(v):
-        m, s, a = v["mastery"], v["summary"], v["awards"]
-        return {"puuid": v["profile"].get("puuid"), "name": v["profile"].get("name", ""), "tag": v["profile"].get("tag", ""),
+        m, s, a, rift = v["mastery"], v["summary"], v["awards"], v.get("rift") or {}
+        roles = rift.get("roles") or {}
+        return {"ranked": (v.get("ranked") or {}).get("SOLO"), "csMin": rift.get("csMin"), "visionMin": rift.get("visionMin"),
+                "role": max(roles, key=lambda p: roles[p]["games"]) if roles else None,
+                "puuid": v["profile"].get("puuid"), "name": v["profile"].get("name", ""), "tag": v["profile"].get("tag", ""),
                 "icon": v["profile"].get("icon"), "level": v["profile"].get("level"), "me": bool(v["profile"].get("me")),
                 "done": m["done"], "total": m["total"], "points": m["points"], "levelSum": m["levelSum"],
                 "played": m["played"], "top": [t["id"] for t in m["top"][:3]],
@@ -417,7 +449,8 @@ class Friends:
             w.update({k: names.get(w["puuid"], {}).get(k) for k in ("name", "tag", "icon")})
         have = set(pinned)
         try:
-            mates = stats.teammates(self.b.all_matches(), self.b.source.load_mates(), min_games=2, recent=10 ** 6)
+            # Folk man spiller med - fra begge sider, så listen er den samme på ARAM og Rift
+            mates = stats.teammates(self.b.all_matches("aram") + self.b.all_matches("sr"), self.b.source.load_mates(), min_games=2, recent=10 ** 6)
         except Exception:
             mates = []
         by_name = {}
@@ -538,6 +571,24 @@ class Friends:
                     "topDmg": rank == 1, "topDmgGame": False}
             out[f"demo-{n}"] = {"profile": {"puuid": f"demo-{n}", "name": name, "tag": tag, "icon": 4560 + n * 3, "level": rnd.randint(90, 640)},
                                 "mastery": levels, "games": games, "fetched": time.time()}
+            # Rift: en hovedrolle, lidt af de andre, og en rang (den sidste har ingen af delene)
+            main, tiers = core.POSITIONS[n % 5], ["GOLD", "PLATINUM", "SILVER", "EMERALD", "BRONZE"]
+            rift = {}
+            for i in range(0 if n == 5 else rnd.randint(6, 18)):
+                pos = main if rnd.random() < .7 else rnd.choice(core.POSITIONS)
+                sup, win, dur = pos == "UTILITY", rnd.random() < .4 + .16 * skill, rnd.randint(1250, 2300)
+                mins, gid, rank = dur / 60, 800000 + n * 100 + i, rnd.randint(1, 5)
+                rift[str(gid)] = {
+                    "id": gid, "champ": rnd.choice(mains[:4]), "time": now - i * rnd.randint(8, 40) * 3600000, "dur": dur, "map": 11, "pos": pos,
+                    "mode": rnd.choice(["SOLO", "SOLO", "FLEX", "NORMAL", "SWIFT"]), "win": win, "k": rnd.randint(0, 12), "d": rnd.randint(1, 9),
+                    "a": rnd.randint(8, 20) if sup else rnd.randint(2, 11), "dmg": int(mins * rnd.randint(300, 1100)), "taken": int(mins * 700), "heal": 3000,
+                    "gold": int(mins * (300 if sup else rnd.randint(360, 470))), "lvl": 15, "items": [3078, 3153, 6333, 3071, 3111, 0, 3340],
+                    "double": rnd.randint(0, 2), "triple": 0, "quadra": 0, "penta": 0, "cs": int(mins * (1.2 if sup else rnd.uniform(5, 8.6))),
+                    "vision": int(mins * (2.3 if sup else rnd.uniform(.5, 1.2))), "score": round(rnd.uniform(38, 66) + (4 if win else 0), 1), "rank": rank, "of": 5,
+                    "place": max(1, min(10, rank * 2 - int(win))), "players": 10, "award": ("mvp" if win else "svp") if rank == 1 else None,
+                    "kp": .5, "dmgShare": .2, "goldShare": .2, "takenShare": .2, "topDmg": rank == 1, "topDmgGame": False}
+            out[f"demo-{n}"].update(rift=rift, ranked={} if n == 5 else {
+                "SOLO": {"tier": tiers[n], "division": ["II", "IV", "I", "III", "I"][n], "lp": rnd.randint(0, 99), "wins": rnd.randint(8, 90), "provisional": False}})
             if n < 4:                                # fire af dem deler via appen, én på en ældre version
                 out[f"demo-{n}"].update(shared=True, extra={"version": "3.1.0" if n == 2 else core.VERSION})
         self.demo_data = out

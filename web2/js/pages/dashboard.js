@@ -105,9 +105,11 @@ function drawDashboard(d, ach, first) {
   const s = d.summary, me = S.me, rank = S.rank;
   setSub(S.clientOnline ? "" : T("League er lukket – her er alt, appen har gemt", "League is closed – here is everything the app has saved"));
   if (!s.games) {
-    paint(`${dashHero(d, me, rank, null)}<div class="grid12">${masteryCardHTML(d.mastery, "s12")}</div>
-      <section class="card rv empty"><h3>${T("Ingen ARAM-kampe gemt endnu", "No ARAM games saved yet")}</h3>
-      <p>${T("Spil en ARAM-kamp med appen åben, så dukker dit overblik op her. Klienten giver kun de seneste ca. 20 kampe, så appen gemmer selv hver kamp fra nu af.",
+    paint(`${dashHero(d, me, rank, null)}<div class="grid12">${masteryCardHTML(d.mastery, isRift() ? "s8" : "s12")}${isRift() ? rankedCardHTML(d.ranked) : ""}</div>
+      <section class="card rv empty"><h3>${isRift() ? T("Ingen Rift-kampe gemt endnu", "No Rift games saved yet") : T("Ingen ARAM-kampe gemt endnu", "No ARAM games saved yet")}</h3>
+      <p>${isRift() ? T("Spil en normal, ranked eller Swiftplay med appen åben, så dukker dit overblik op her: roller, minions, vision og MVP. Klienten giver kun de seneste ca. 20 kampe på tværs af alle tilstande, så appen gemmer selv hver kamp fra nu af.",
+        "Play a normal, ranked or Swiftplay game with the app open and your overview shows up here: roles, minions, vision and MVP. The client only gives the latest 20 or so games across all modes, so the app saves every game itself from now on.")
+        : T("Spil en ARAM-kamp med appen åben, så dukker dit overblik op her. Klienten giver kun de seneste ca. 20 kampe, så appen gemmer selv hver kamp fra nu af.",
         "Play an ARAM game with the app open and your overview shows up here. The client only gives the latest 20 or so games, so the app saves every game itself from now on.")}</p></section>`, first);
     return;
   }
@@ -116,6 +118,7 @@ function drawDashboard(d, ach, first) {
   const best = (d.mates || []).reduce((b, p) => (!b || p.winrate > b.winrate || (p.winrate === b.winrate && p.games > b.games) ? p : b), null);
   paint(`
     ${dashHero(d, me, rank, ins)}
+    ${isRift() ? `<div class="grid12">${rolesCardHTML(d.rift)}${rankedCardHTML(d.ranked)}</div>` : ""}
     <div class="grid12">${masteryCardHTML(d.mastery)}${formCard(ins)}</div>
     <div class="grid12">
       ${champFeature(T("Mest spillet", "Most played"), mp, mp && `${games(mp.games)} · ${pct(mp.winrate)} winrate`)}
@@ -147,12 +150,12 @@ function drawDashboard(d, ach, first) {
 function dashHero(d, me, rank, ins) {
   const s = d.summary, st = d.streak && d.streak.current;
   const heroChamp = (d.mostPlayed && d.mostPlayed.champ) || (S.ambient && S.ambient.champ);
-  const name = me ? me.name : T("Beskytter af broen", "Guardian of the bridge");
+  const name = me ? me.name : isRift() ? "Summoner" : T("Beskytter af broen", "Guardian of the bridge");
   const rp = rank ? rank.progress : 0;
   const avatar = ringHTML(rp, 104, 5, "", me && me.icon ? `<img class="dh-pic" src="/img/profile/${me.icon}" alt="">` : `<img class="dh-pic logo" src="img/logo.png" alt="">`);
   const hours = s.totalDur ? Math.round(s.totalDur / 3600) : 0;
   const kpis = s.games ? `<div class="dh-kpis">
-      <div class="kpi"><small>${T("Kampe", "Games")}</small><b data-count="${s.games}">0</b><span>${fmt(hours)} ${T("timer på broen", "hours on the bridge")}</span></div>
+      <div class="kpi"><small>${T("Kampe", "Games")}</small><b data-count="${s.games}">0</b><span>${fmt(hours)} ${isRift() ? T("timer på Rift", "hours on the Rift") : T("timer på broen", "hours on the bridge")}</span></div>
       <div class="kpi ring-kpi">${ringHTML(s.winrate, 86, 7, s.winrate >= .5 ? "win" : "loss", `<b data-count="${s.winrate * 100}" data-fmt="pct">0%</b>`)}
         <div><small>Winrate</small><span>${s.wins} ${T("sejre", "wins")} · ${s.losses} ${T("tab", "losses")}</span></div></div>
       <div class="kpi"><small>KDA</small><b data-count="${s.kda}" data-fmt="dec2">0</b><span>${dec(s.avgK)} / ${dec(s.avgD)} / ${dec(s.avgA)}</span></div>
@@ -184,7 +187,7 @@ function dashHero(d, me, rank, ins) {
 
 function greeting() {
   const h = new Date().getHours();
-  return h < 5 ? T("Godnat-ARAM?", "Late night ARAM?") : h < 10 ? T("Godmorgen", "Good morning") : h < 18 ? T("Velkommen tilbage", "Welcome back") : T("Godaften", "Good evening");
+  return h < 5 ? isRift() ? T("Én kamp mere?", "One more game?") : T("Godnat-ARAM?", "Late night ARAM?") : h < 10 ? T("Godmorgen", "Good morning") : h < 18 ? T("Velkommen tilbage", "Welcome back") : T("Godaften", "Good evening");
 }
 
 // Kort for en makker (bedste/værste duo) - bruges også på Indsigt

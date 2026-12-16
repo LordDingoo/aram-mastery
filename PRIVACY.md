@@ -2,7 +2,7 @@
 
 ARAM Mastery is a free hobby project made by LordDingoo in Denmark. This page describes what the app saves, what it sends, and how you delete it.
 
-Last updated: 10 December 2026.
+Last updated: 16 December 2026.
 
 ## On your computer
 
@@ -18,7 +18,7 @@ When sharing is on, the app sends your own numbers to the ARAM Mastery server:
 
 - your Riot ID, profile icon and level
 - your mastery and achievement numbers
-- your saved ARAM games, without the names of the other players
+- your saved ARAM and Summoner's Rift games, without the names of the other players
 
 Anyone who uses the app can look up a shared profile. If you turn sharing off, all of it is deleted from the server.
 

@@ -13,13 +13,19 @@ PAGES.settings = {
         T("Kan også ændres nederst i menuen – rul med musehjulet over tallet", "Can also be changed at the bottom of the menu – scroll the mouse wheel over the number")))}
       ${card(T("Brugerflade", "Interface"), row(T("Den nye eller den klassiske", "The new one or the classic"), seg("st-ui", [[T("Ny", "New"), "new"], [T("Klassisk", "Classic"), "classic"]], "new"),
         T("Den klassiske er det smalle vindue, som appen altid har haft. Alle dine data er de samme.", "The classic one is the narrow window the app has always had. All your data stays the same.")))}
+      ${card(T("Spiltilstand", "Game mode"),
+        row(T("Skift selv mellem ARAM og Summoner's Rift", "Switch between ARAM and Summoner's Rift by itself"), `<label class="switch"><input type="checkbox" id="st-modeauto"><i></i></label>`,
+          T("Appen følger den kø, du går i, fra lobbyen til kampen er slut", "The app follows the queue you enter, from the lobby until the game is over"))
+        + row(T("Vis forskærmen, når appen åbnes", "Show the start screen when the app opens"), `<label class="switch"><input type="checkbox" id="st-modeask"><i></i></label>`,
+          T("Kun når du ikke allerede er i en lobby eller en kamp", "Only when you are not already in a lobby or a game"))
+        + row(`<span class="muted">${T("Vælg mellem ARAM og Rift nu", "Choose between ARAM and Rift now")}</span>`, `<button class="btn" id="st-modes">${T("Åbn forskærmen", "Open the start screen")}</button>`))}
       ${card(T("Opdatering", "Update"),
         row(`${T("Du har version", "You have version")} ${esc(S.version || "")}<small id="st-upd-msg">${T("Appen tjekker selv hver halve time", "The app checks by itself every half hour")}</small>`, `<button class="btn" id="st-upd">${T("Søg efter opdatering", "Check for update")}</button>`)
         + row(`<span class="muted">${T("Alle ændringer i appen, nyeste først", "Every change in the app, newest first")}</span>`, `<button class="btn" id="st-pn">Patch notes</button>`))}
       ${card(T("Deling", "Sharing"),
         row(T("Del min profil med andre, der bruger appen", "Share my profile with others who use the app"), `<label class="switch"><input type="checkbox" id="st-share"><i></i></label>`,
-          T("Dine egne tal sendes til ARAM Masterys server: Riot ID, mastery, achievements og dine gemte ARAM-kampe. Så kan dine venner se hele din historik på Venner-siden, og du kan se deres. Slår du det fra, slettes din profil på serveren.",
-            "Your own numbers are sent to the ARAM Mastery server: Riot ID, mastery, achievements and your saved ARAM games. Then your friends can see your whole history on the Friends page, and you can see theirs. If you turn it off, your profile on the server is deleted."))
+          T("Dine egne tal sendes til ARAM Masterys server: Riot ID, mastery, achievements og dine gemte ARAM- og Rift-kampe. Så kan dine venner se hele din historik på Venner-siden, og du kan se deres. Slår du det fra, slettes din profil på serveren.",
+            "Your own numbers are sent to the ARAM Mastery server: Riot ID, mastery, achievements and your saved ARAM and Rift games. Then your friends can see your whole history on the Friends page, and you can see theirs. If you turn it off, your profile on the server is deleted."))
         + row(`<span class="muted" id="st-share-msg"></span>`, ""))}
       ${card(T("Sprog", "Language"), row(T("Appens sprog", "The app's language"), seg("st-lang", [["Dansk", "da"], ["English", "en"]], S.settings.language || "en")))}
       ${card(T("Vindue", "Window"), row(T("Altid øverst over andre vinduer", "Always on top of other windows"), `<label class="switch"><input type="checkbox" id="st-ontop"><i></i></label>`,
@@ -62,6 +68,9 @@ PAGES.settings = {
     $("#st-down").addEventListener("click", () => post({ target_level: S.target - 1 }));
     $("#st-up").addEventListener("click", () => post({ target_level: S.target + 1 }));
     $("#st-ontop").addEventListener("change", e => post({ ontop: e.target.checked }));
+    $("#st-modes").addEventListener("click", openModes);
+    $("#st-modeauto").addEventListener("change", e => post({ mode_auto: e.target.checked }));
+    $("#st-modeask").addEventListener("change", e => post({ mode_ask: e.target.checked }));
     $("#st-gamepause").addEventListener("change", e => post({ game_pause: e.target.checked }));
     bindSeg("st-lang", v => post({ language: v }));
     $("#st-share").addEventListener("change", e => post({ share: e.target.checked }));
@@ -87,6 +96,8 @@ function updateSettings() {
   updateProfileCard();
   $("#st-target").textContent = S.target;
   $("#st-ontop").checked = !!S.settings.onTop;
+  $("#st-modeauto").checked = !!S.settings.modeAuto;
+  $("#st-modeask").checked = !!S.settings.modeAsk;
   $("#st-gamepause").checked = !!S.settings.gamePause;
   const on = !!S.settings.buildEnabled;
   $(".build-panel").classList.toggle("on", on);
@@ -225,7 +236,7 @@ function openPrivacy() {
       T("Dine kampe, mastery, achievements og indstillinger gemmes i en mappe på din egen computer. Appen læser dem fra League-klienten, mens den kører.", "Your games, mastery, achievements and settings are saved in a folder on your own computer. The app reads them from the League client while it is running."),
       T("Ingen reklamer, ingen sporing og ingen statistik om, hvordan du bruger appen.", "No ads, no tracking and no statistics about how you use the app.")])
     + part(T("Deling (kan slås fra)", "Sharing (can be turned off)"), [
-      T("Er deling slået til, sendes dine egne tal til ARAM Masterys server: Riot ID, profilikon, mastery, achievements og dine gemte ARAM-kampe – uden de andre spilleres navne.", "If sharing is on, your own numbers are sent to the ARAM Mastery server: Riot ID, profile icon, mastery, achievements and your saved ARAM games – without the other players' names."),
+      T("Er deling slået til, sendes dine egne tal til ARAM Masterys server: Riot ID, profilikon, mastery, achievements og dine gemte ARAM- og Rift-kampe – uden de andre spilleres navne.", "If sharing is on, your own numbers are sent to the ARAM Mastery server: Riot ID, profile icon, mastery, achievements and your saved ARAM and Rift games – without the other players' names."),
       T("Andre med appen kan se dem på Venner-siden. Slår du deling fra, slettes det hele fra serveren.", "Others with the app can see them on the Friends page. If you turn sharing off, all of it is deleted from the server.")])
     + part(T("Profil (valgfrit)", "Profile (optional)"), [
       T("Opretter du en profil, gemmer serveren dit brugernavn, din e-mail, din adgangskode (kun som en hash, aldrig i klar tekst) og hvilke League-konti der hører til profilen.", "If you create a profile, the server saves your username, your email, your password (only as a hash, never in plain text) and which League accounts belong to the profile."),
